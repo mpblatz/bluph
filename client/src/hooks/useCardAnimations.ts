@@ -98,7 +98,7 @@ export function useCardAnimations(gameData: GameState | null) {
         if (!prevHadExchange && currHasExchange && gameData.pendingAction?.action.type === ActionType.EXCHANGE) {
             const actorId = gameData.pendingAction.action.playerId;
             const actor = gameData.players.find((p) => p.id === actorId);
-            const playerCardCount = actor?.cards?.length ?? (actor as any)?.cardCount ?? 0;
+            const playerCardCount = actor ? ("cards" in actor ? actor.cards.length : actor.cardCount) : 0;
             const drawCount = (gameData.pendingAction.exchangeOptions?.length ?? 0) - playerCardCount;
             const count = Math.max(drawCount, 0) || 2;
             for (let i = 0; i < count; i++) {
@@ -121,7 +121,7 @@ export function useCardAnimations(gameData: GameState | null) {
             const actorId = prev.pendingAction.action.playerId;
             const prevOptionCount = prev.pendingAction?.exchangeOptions?.length ?? 0;
             const actor = gameData.players.find((p) => p.id === actorId);
-            const playerCardCount = actor?.cards?.length ?? (actor as any)?.cardCount ?? 0;
+            const playerCardCount = actor ? ("cards" in actor ? actor.cards.length : actor.cardCount) : 0;
             const returnCount = Math.max(prevOptionCount - playerCardCount, 0);
             for (let i = 0; i < returnCount; i++) {
                 newAnims.push({
