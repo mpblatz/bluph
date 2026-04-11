@@ -1,5 +1,9 @@
 import { Link, useNavigate } from "react-router-dom";
 import CopyCode from "../components/CopyCode";
+import GameCard from "../components/GameCard";
+import CardPiles, { type CardPilesRef } from "../components/CardPiles";
+import CardAnimationLayer from "../components/CardAnimationLayer";
+import { useCardAnimations } from "../hooks/useCardAnimations";
 import { useSocket } from "../hooks/useSocket";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -90,7 +94,13 @@ export default function GamePage() {
     const [showFeed, setShowFeed] = useState(false);
     const [showRules, setShowRules] = useState(false);
     const [timeRemaining, setTimeRemaining] = useState<number | null>(null);
+    const [challengeTimeRemaining, setChallengeTimeRemaining] = useState<number | null>(null);
     const feedBottomRef = useRef<HTMLDivElement>(null);
+    const cardPilesRef = useRef<CardPilesRef>(null);
+    const playerRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+    const actionBarRef = useRef<HTMLDivElement>(null);
+
+    const { animations, completeAnimation, hiddenPlayerCards } = useCardAnimations(gameData);
 
     useEffect(() => {
         feedBottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -115,6 +125,26 @@ export default function GamePage() {
         const interval = setInterval(update, 1000);
         return () => clearInterval(interval);
     }, [gameData?.phase, gameData?.pendingAction, gameData?.turnStartedAt]);
+
+    // Challenge/block phase countdown
+    useEffect(() => {
+        const isChallengeable =
+            gameData?.phase === GamePhase.CHALLENGE_PHASE || gameData?.phase === GamePhase.BLOCK_PHASE;
+        if (!isChallengeable || !gameData?.pendingAction?.startedAt) {
+            setChallengeTimeRemaining(null);
+            return;
+        }
+        const duration = gameData.pendingAction.timeoutDuration;
+        const startedAt = gameData.pendingAction.startedAt;
+        const update = () => {
+            const elapsed = Date.now() - startedAt;
+            const remaining = Math.max(0, Math.ceil((duration - elapsed) / 1000));
+            setChallengeTimeRemaining(remaining);
+        };
+        update();
+        const interval = setInterval(update, 1000);
+        return () => clearInterval(interval);
+    }, [gameData?.phase, gameData?.pendingAction?.startedAt, gameData?.pendingAction?.timeoutDuration]);
 
     useEffect(() => {
         if (!socket) return;
@@ -385,21 +415,23 @@ export default function GamePage() {
             const keepCount = myCards.length;
             return (
                 <div className="p-4 text-center">
-                    <p className="font-semibold text-emerald-400 mb-1">Exchange: choose {keepCount} card(s) to keep</p>
-                    <p className="text-xs mb-3" style={{ color: "var(--text-faint)" }}>
-                        Selected: {selectedExchangeCards.length}/{keepCount}
-                    </p>
-                    <div className="flex gap-3 justify-center mb-3">
+                    <div className="flex items-center justify-center gap-3 mb-2">
+                        <p className="font-semibold text-emerald-400">Exchange: choose {keepCount} card(s) to keep</p>
+                        <span className="text-xs" style={{ color: "var(--text-faint)" }}>
+                            {selectedExchangeCards.length}/{keepCount}
+                        </span>
+                    </div>
+                    <div className="flex gap-2 justify-center flex-wrap">
                         {pendingAction.exchangeOptions.map((card) => {
                             const isSelected = selectedExchangeCards.includes(card.id);
                             return (
                                 <button
                                     key={card.id}
                                     onClick={() => toggleExchangeCard(card.id)}
-                                    className={`px-5 py-3 rounded-lg font-semibold capitalize border-2 shadow-md transition-all ${
+                                    className={`px-4 py-2 rounded-lg font-semibold capitalize text-sm border-2 transition-all ${
                                         isSelected
                                             ? "bg-emerald-500 border-emerald-700 text-white"
-                                            : "border-2 hover:border-emerald-400"
+                                            : "hover:border-emerald-400"
                                     }`}
                                     style={
                                         !isSelected
@@ -415,14 +447,14 @@ export default function GamePage() {
                                 </button>
                             );
                         })}
+                        <button
+                            onClick={submitExchange}
+                            disabled={selectedExchangeCards.length !== keepCount}
+                            className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white px-4 py-2 rounded-lg text-sm font-semibold"
+                        >
+                            Confirm
+                        </button>
                     </div>
-                    <button
-                        onClick={submitExchange}
-                        disabled={selectedExchangeCards.length !== keepCount}
-                        className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white px-6 py-2 rounded-lg font-semibold"
-                    >
-                        Confirm Exchange
-                    </button>
                 </div>
             );
         }
@@ -443,6 +475,15 @@ export default function GamePage() {
                         </span>{" "}
                         to block {actionName}
                         {redirectName ? ` → redirecting to ${redirectName}` : ""}. Waiting for others to respond...
+                        {challengeTimeRemaining !== null && (
+                            <span
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                    challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
+                                }`}
+                            >
+                                {challengeTimeRemaining}s
+                            </span>
+                        )}
                     </div>
                 );
             }
@@ -450,6 +491,15 @@ export default function GamePage() {
                 return (
                     <div className="p-4 text-center" style={{ color: "var(--text-faint)" }}>
                         Waiting for others to respond to the block...
+                        {challengeTimeRemaining !== null && (
+                            <span
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                    challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
+                                }`}
+                            >
+                                {challengeTimeRemaining}s
+                            </span>
+                        )}
                     </div>
                 );
             }
@@ -460,6 +510,15 @@ export default function GamePage() {
                         <span className="capitalize font-bold">{block.cardClaimed}</span> to block {actionName}
                         {redirectName ? <span className="text-yellow-400"> → redirecting to {redirectName}</span> : ""}.
                         Challenge it?
+                        {challengeTimeRemaining !== null && (
+                            <span
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                    challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
+                                }`}
+                            >
+                                {challengeTimeRemaining}s
+                            </span>
+                        )}
                     </p>
                     <div className="flex gap-3 justify-center">
                         <button
@@ -500,6 +559,15 @@ export default function GamePage() {
                             {actionName}
                         </span>
                         . Waiting for others to respond...
+                        {challengeTimeRemaining !== null && (
+                            <span
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                    challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
+                                }`}
+                            >
+                                {challengeTimeRemaining}s
+                            </span>
+                        )}
                     </div>
                 );
             }
@@ -507,6 +575,15 @@ export default function GamePage() {
                 return (
                     <div className="p-4 text-center" style={{ color: "var(--text-faint)" }}>
                         Waiting for others to respond...
+                        {challengeTimeRemaining !== null && (
+                            <span
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                    challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
+                                }`}
+                            >
+                                {challengeTimeRemaining}s
+                            </span>
+                        )}
                     </div>
                 );
             }
@@ -592,6 +669,15 @@ export default function GamePage() {
                                 {" "}
                                 (claiming {actionIsDouble ? "Double " : ""}
                                 <span className="capitalize">{cardClaimed}</span>)
+                            </span>
+                        )}
+                        {challengeTimeRemaining !== null && (
+                            <span
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                    challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
+                                }`}
+                            >
+                                {challengeTimeRemaining}s
                             </span>
                         )}
                     </p>
@@ -874,23 +960,55 @@ export default function GamePage() {
             };
 
             if (phase === GamePhase.WAITING) {
+                const myPlayer = gameData.players.find((p) => p.id === myId);
+                const amReady = myPlayer?.isReady ?? false;
+
+                const toggleReady = () => {
+                    if (!socket) return;
+                    socket.emit("ready-up", { ready: !amReady }, (res: { success: boolean }) => {
+                        if (!res.success) console.error("Failed to toggle ready");
+                    });
+                };
+
                 return (
                     <div className="p-4 text-center flex flex-col items-center gap-3">
                         <p className="text-sm" style={{ color: "var(--text-faint)" }}>
                             Waiting for host to start the next game...
                         </p>
-                        {isHost && (
+                        {isHost ? (() => {
+                            const nonHostPlayers = gameData.players.filter((p) => p.id !== gameData.hostPlayerId);
+                            const allReady = nonHostPlayers.length > 0 && nonHostPlayers.every((p) => p.isReady);
+                            return (
+                                <button
+                                    onClick={startGame}
+                                    disabled={!allReady}
+                                    className={`${primaryBtn} disabled:opacity-40`}
+                                    style={{
+                                        background: "color-mix(in srgb, var(--accent) 12%, transparent)",
+                                        border: "1px solid color-mix(in srgb, var(--accent) 24%, transparent)",
+                                        color: "var(--accent)",
+                                        padding: "8px 24px",
+                                    }}
+                                >
+                                    Start Game
+                                </button>
+                            );
+                        })() : (
                             <button
-                                onClick={startGame}
+                                onClick={toggleReady}
                                 className={primaryBtn}
                                 style={{
-                                    background: "color-mix(in srgb, var(--accent) 12%, transparent)",
-                                    border: "1px solid color-mix(in srgb, var(--accent) 24%, transparent)",
-                                    color: "var(--accent)",
+                                    background: amReady
+                                        ? "color-mix(in srgb, #22c55e 16%, transparent)"
+                                        : "var(--btn-bg)",
+                                    border: amReady
+                                        ? "1px solid color-mix(in srgb, #22c55e 40%, transparent)"
+                                        : "1px solid var(--border)",
+                                    color: amReady ? "#22c55e" : "var(--text-muted)",
                                     padding: "8px 24px",
                                 }}
                             >
-                                Start Game
+                                {amReady ? "Ready" : "Ready Up"}
                             </button>
                         )}
                     </div>
@@ -1189,14 +1307,26 @@ export default function GamePage() {
                             }}
                         >
                             <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
-                                <div className="text-[64px] font-bold" style={{ color: "var(--table-accent)" }}>
+                                {/* "bluph" text sits behind the piles */}
+                                <div className="absolute text-[48px] font-bold" style={{ color: "var(--table-accent)", zIndex: 0 }}>
                                     bluph
                                 </div>
+                                {/* Piles centered on top of text */}
+                                {phase !== GamePhase.WAITING && (
+                                    <div style={{ position: "relative", zIndex: 1 }}>
+                                        <CardPiles
+                                            ref={cardPilesRef}
+                                            deckCount={gameData.deck.length}
+                                            discardCount={gameData.discardPileCount}
+                                        />
+                                    </div>
+                                )}
+                                {/* Last event text below */}
                                 {(() => {
                                     const lastEvent = gameData.actionHistory[gameData.actionHistory.length - 1];
                                     if (!lastEvent && !pendingAction) return null;
                                     return (
-                                        <div className="text-white text-xs bg-black/30 rounded-lg px-3 py-1.5 max-w-[70%] text-center leading-relaxed">
+                                        <div className="text-white text-xs bg-black/30 rounded-lg px-3 py-1.5 max-w-[70%] text-center leading-relaxed" style={{ position: "relative", zIndex: 1 }}>
                                             {lastEvent && (
                                                 <span>
                                                     <span className="font-semibold">{getPlayerName(lastEvent.playerId)}</span>
@@ -1225,52 +1355,38 @@ export default function GamePage() {
                             {gameData.players.map((player, index) => {
                                 const isMe = player.id === myId;
                                 const isCurrentTurnPlayer = player.id === gameData.currentPlayer?.id;
+                                const isPlayerReady = phase === GamePhase.WAITING && player.isReady;
                                 const isValidTarget = isTargetSelectionMode && !isMe && player.isAlive;
                                 const faceUpCards = isMe ? ((player as PlayerState).cards ?? []) : null;
                                 const cardCount = faceUpCards ? faceUpCards.length : ((player as any).cardCount ?? 0);
                                 const position = getPlayerPosition(index, gameData.players.length);
 
-                                const CARD_COLORS: Record<string, string> = {
-                                    duke: "bg-yellow-600 border-yellow-400 text-white",
-                                    assassin: "bg-purple-700 border-purple-400 text-white",
-                                    captain: "bg-blue-600 border-blue-400 text-white",
-                                    ambassador: "bg-emerald-600 border-emerald-400 text-white",
-                                    contessa: "bg-red-600 border-red-400 text-white",
-                                };
-
                                 const renderCards = () => {
                                     if (faceUpCards && faceUpCards.length > 0) {
-                                        return faceUpCards.map((card) => (
-                                            <div
+                                        return faceUpCards.map((card, i) => (
+                                            <GameCard
                                                 key={card.id}
-                                                className={`w-16 h-22 rounded-lg border-2 shadow-lg flex flex-col items-center justify-center gap-0.5 ${CARD_COLORS[card.type] ?? "bg-gray-700 border-gray-500 text-white"}`}
-                                            >
-                                                <span className="text-[10px] font-bold capitalize leading-tight text-center px-0.5">
-                                                    {card.type}
-                                                </span>
-                                            </div>
+                                                cardType={card.type}
+                                                style={hiddenPlayerCards.has(`${player.id}-${i}`) ? { opacity: 0 } : undefined}
+                                            />
                                         ));
                                     }
                                     if (cardCount === 0) {
-                                        return (
-                                            <div className="w-16 h-22 rounded-lg border border-dashed border-gray-600 opacity-30" />
-                                        );
+                                        return <GameCard empty />;
                                     }
                                     return Array.from({ length: cardCount }).map((_, i) => (
-                                        <div
+                                        <GameCard
                                             key={i}
-                                            className="w-16 h-22 rounded-lg border-2 border-gray-600 bg-gray-800 shadow-lg flex items-center justify-center"
-                                        >
-                                            <div className="w-7 h-11 rounded border border-gray-500 opacity-50 flex items-center justify-center">
-                                                <div className="w-3 h-3 rounded-full border border-gray-400 opacity-60" />
-                                            </div>
-                                        </div>
+                                            faceDown
+                                            style={hiddenPlayerCards.has(`${player.id}-${i}`) ? { opacity: 0 } : undefined}
+                                        />
                                     ));
                                 };
 
                                 return (
                                     <div
                                         key={player.id || index}
+                                        ref={(el) => { if (el) playerRefs.current.set(player.id, el); }}
                                         style={position}
                                         className="absolute z-10"
                                         onClick={() => isValidTarget && handleTargetClick(player.id)}
@@ -1284,6 +1400,7 @@ export default function GamePage() {
                                                         w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-sm shadow-lg transition-all
                                                         ${isMe ? "bg-blue-500 ring-4 ring-blue-300" : "bg-gray-600"}
                                                         ${isCurrentTurnPlayer && phase === GamePhase.PLAYING ? "ring-4 ring-yellow-400" : ""}
+                                                        ${isPlayerReady ? "ring-4 ring-green-400" : ""}
                                                         ${isValidTarget ? "ring-4 ring-red-400 scale-110 bg-red-600" : ""}
                                                     `}
                                                 >
@@ -1314,6 +1431,7 @@ export default function GamePage() {
 
                     {/* Actions bar */}
                     <div
+                        ref={actionBarRef}
                         id="actions"
                         className="shrink-0"
                         style={{ background: "var(--card-bg)", borderTop: "1px solid var(--border)" }}
@@ -1322,6 +1440,15 @@ export default function GamePage() {
                     </div>
                 </div>
             </div>
+
+            {/* Card animations */}
+            <CardAnimationLayer
+                animations={animations}
+                onComplete={completeAnimation}
+                playerRefs={playerRefs}
+                cardPilesRef={cardPilesRef}
+
+            />
 
             {/* Rules Modal */}
             {showRules && (

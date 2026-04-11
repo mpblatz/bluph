@@ -11,12 +11,16 @@ export default function JoinPage() {
     const { socket } = useSocket(import.meta.env.VITE_SERVER_URL || `http://localhost:${import.meta.env.VITE_SERVER_PORT || 8003}`);
     const [name, setName] = useState<string>("");
     const [gameCode, setGameCode] = useState<string>("");
-    const { gameData, setPlayerData, setGameData } = useGame();
+    const { gameData, playerData, setPlayerData, setGameData } = useGame();
 
     useEffect(() => {
         if (!socket) return;
 
         socket.on("player-joined", (data: { gameState: GameState; _playerState: PublicPlayerState }) => {
+            setGameData(data.gameState);
+        });
+
+        socket.on("game-state-update", (data: { gameState: GameState }) => {
             setGameData(data.gameState);
         });
 
@@ -27,6 +31,7 @@ export default function JoinPage() {
 
         return () => {
             socket.off("player-joined");
+            socket.off("game-state-update");
             socket.off("game-started");
         };
     }, [socket]);
@@ -80,14 +85,46 @@ export default function JoinPage() {
                                         style={{ background: "var(--btn-bg)", border: "1px solid var(--border)" }}
                                     >
                                         <span style={{ color: "var(--text)" }}>{player.name}</span>
-                                        {gameData.hostPlayerId === player.id && (
-                                            <span className="text-xs font-medium" style={{ color: "var(--accent)" }}>host</span>
-                                        )}
+                                        <span className="flex items-center gap-2">
+                                            {gameData.hostPlayerId === player.id ? (
+                                                <span className="text-xs font-medium" style={{ color: "var(--accent)" }}>host</span>
+                                            ) : player.isReady ? (
+                                                <span className="text-xs font-medium text-green-500">ready</span>
+                                            ) : (
+                                                <span className="text-xs font-medium" style={{ color: "var(--text-faint)" }}>not ready</span>
+                                            )}
+                                        </span>
                                     </div>
                                 ))}
                             </div>
 
-                            <p className="text-xs text-center" style={{ color: "var(--text-faint)" }}>Waiting for the host to start...</p>
+                            {(() => {
+                                const myPlayer = gameData?.players?.find((p) => p.id === playerData?.id);
+                                const amReady = myPlayer?.isReady ?? false;
+                                const toggleReady = () => {
+                                    if (!socket) return;
+                                    socket.emit("ready-up", { ready: !amReady }, (res: { success: boolean }) => {
+                                        if (!res.success) console.error("Failed to toggle ready");
+                                    });
+                                };
+                                return (
+                                    <button
+                                        onClick={toggleReady}
+                                        className="w-full font-semibold py-2.5 rounded-lg transition-all text-sm"
+                                        style={{
+                                            background: amReady
+                                                ? "color-mix(in srgb, #22c55e 16%, transparent)"
+                                                : "var(--btn-bg)",
+                                            border: amReady
+                                                ? "1px solid color-mix(in srgb, #22c55e 40%, transparent)"
+                                                : "1px solid var(--border)",
+                                            color: amReady ? "#22c55e" : "var(--text-muted)",
+                                        }}
+                                    >
+                                        {amReady ? "Ready" : "Ready Up"}
+                                    </button>
+                                );
+                            })()}
                         </div>
                     </>
                 ) : (

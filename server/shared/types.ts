@@ -77,6 +77,7 @@ export interface PendingAction {
     responses: { [playerId: string]: ResponseType };
     timeoutId?: any;
     timeoutDuration: number;
+    startedAt: number;
     canBlock: boolean;
     canChallenge: boolean;
     block?: PendingBlock;
@@ -106,6 +107,7 @@ export interface PlayerState {
     coins: number;
     isAlive: boolean;
     isConnected: boolean;
+    isReady: boolean;
 }
 
 export type PublicPlayerState = Omit<PlayerState, "cards"> & { cardCount: number };
@@ -128,4 +130,5 @@ export interface GameState {
     playersWhoMustLoseCard: string[];
     ruleset: Ruleset;
     turnStartedAt?: number;
+    discardPileCount: number;
 }

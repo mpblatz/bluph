@@ -9,6 +9,7 @@ export class Player {
     public cards: Card[];
     public coins: number;
     public isAlive: boolean;
+    public isReady: boolean;
 
     constructor(id: string, name: string, socketId: string) {
         this.id = id;
@@ -19,6 +20,7 @@ export class Player {
         this.cards = [];
         this.coins = 2; // starting coins
         this.isAlive = true;
+        this.isReady = false;
     }
 
     public addCard(card: Card): void {
@@ -78,6 +80,7 @@ export class Player {
             coins: this.coins,
             isAlive: this.isAlive,
             isConnected: this.isConnected,
+            isReady: this.isReady,
         };
     }
 

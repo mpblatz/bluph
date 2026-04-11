@@ -25,6 +25,10 @@ export default function CreatePage() {
             setGameData(data.gameState);
         });
 
+        socket.on("game-state-update", (data: { gameState: GameState }) => {
+            setGameData(data.gameState);
+        });
+
         socket.on("game-started", (data: GameState) => {
             setGameData(data);
             navigate("/game");
@@ -32,6 +36,7 @@ export default function CreatePage() {
 
         return () => {
             socket.off("player-joined");
+            socket.off("game-state-update");
             socket.off("game-started");
         };
     }, [socket]);
@@ -88,25 +93,38 @@ export default function CreatePage() {
                                         style={{ background: "var(--btn-bg)", border: "1px solid var(--border)" }}
                                     >
                                         <span style={{ color: "var(--text)" }}>{player.name}</span>
-                                        {gameData.hostPlayerId === player.id && (
-                                            <span className="text-xs font-medium" style={{ color: "var(--accent)" }}>host</span>
-                                        )}
+                                        <span className="flex items-center gap-2">
+                                            {gameData.hostPlayerId === player.id ? (
+                                                <span className="text-xs font-medium" style={{ color: "var(--accent)" }}>host</span>
+                                            ) : player.isReady ? (
+                                                <span className="text-xs font-medium text-green-500">ready</span>
+                                            ) : (
+                                                <span className="text-xs font-medium" style={{ color: "var(--text-faint)" }}>not ready</span>
+                                            )}
+                                        </span>
                                     </div>
                                 ))}
                             </div>
                         </div>
 
-                        <button
-                            onClick={startGame}
-                            className="w-full font-semibold py-2.5 rounded-lg transition-all text-sm"
-                            style={{
-                                background: "color-mix(in srgb, var(--accent) 12%, transparent)",
-                                border: "1px solid color-mix(in srgb, var(--accent) 24%, transparent)",
-                                color: "var(--accent)",
-                            }}
-                        >
-                            Start Game
-                        </button>
+                        {(() => {
+                            const nonHostPlayers = gameData?.players?.filter((p) => p.id !== gameData.hostPlayerId) ?? [];
+                            const allReady = nonHostPlayers.length > 0 && nonHostPlayers.every((p) => p.isReady);
+                            return (
+                                <button
+                                    onClick={startGame}
+                                    disabled={!allReady}
+                                    className="w-full font-semibold py-2.5 rounded-lg transition-all text-sm disabled:opacity-40"
+                                    style={{
+                                        background: "color-mix(in srgb, var(--accent) 12%, transparent)",
+                                        border: "1px solid color-mix(in srgb, var(--accent) 24%, transparent)",
+                                        color: "var(--accent)",
+                                    }}
+                                >
+                                    Start Game
+                                </button>
+                            );
+                        })()}
                     </>
                 ) : (
                     <div

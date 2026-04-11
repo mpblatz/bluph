@@ -30,6 +30,8 @@ export class Game {
     public readonly ruleset: Ruleset;
     public turnStartedAt: number = 0;
     public turnTimerHandle: ReturnType<typeof setTimeout> | null = null;
+    public challengeTimerHandle: ReturnType<typeof setTimeout> | null = null;
+    public discardPile: Card[];
     private pendingResolution: "action_success" | "action_fail" | "next_turn";
 
     constructor(gameCode: string, hostPlayerId: string, ruleset: Ruleset = Ruleset.STANDARD) {
@@ -39,6 +41,7 @@ export class Game {
         this.lastActivityAt = new Date();
         this.players = [];
         this.deck = [];
+        this.discardPile = [];
         this.currentPlayerIndex = 0;
         this.phase = GamePhase.WAITING;
         this.pendingAction = null;
@@ -86,8 +89,10 @@ export class Game {
             player.cards = [];
             player.coins = 2;
             player.isAlive = true;
+            player.isReady = false;
         }
         this.deck = [];
+        this.discardPile = [];
         this.pendingAction = null;
         this.actionHistory = [];
         this.playersWhoMustLoseCard = new Set();
@@ -96,6 +101,7 @@ export class Game {
         this.phase = GamePhase.WAITING;
         this.turnStartedAt = 0;
         if (this.turnTimerHandle) { clearTimeout(this.turnTimerHandle); this.turnTimerHandle = null; }
+        if (this.challengeTimerHandle) { clearTimeout(this.challengeTimerHandle); this.challengeTimerHandle = null; }
         this.updateActivity();
     }
 
@@ -133,6 +139,7 @@ export class Game {
             playersWhoMustLoseCard: Array.from(this.playersWhoMustLoseCard),
             ruleset: this.ruleset,
             turnStartedAt: this.turnStartedAt,
+            discardPileCount: this.discardPile.length,
         };
     }
 
@@ -169,6 +176,7 @@ export class Game {
         this.phase = GamePhase.ENDED;
         this.pendingAction = null;
         if (this.turnTimerHandle) { clearTimeout(this.turnTimerHandle); this.turnTimerHandle = null; }
+        if (this.challengeTimerHandle) { clearTimeout(this.challengeTimerHandle); this.challengeTimerHandle = null; }
     }
 
     public getWinner(): Player | null {
@@ -178,6 +186,22 @@ export class Game {
 
     public updateActivity(): void {
         this.lastActivityAt = new Date();
+    }
+
+    public setPlayerReady(playerId: string, ready: boolean): boolean {
+        if (this.phase !== GamePhase.WAITING) return false;
+        const player = this.getPlayerById(playerId);
+        if (!player) return false;
+        player.isReady = ready;
+        return true;
+    }
+
+    private reshuffleIfNeeded(): void {
+        if (this.deck.length === 0 && this.discardPile.length > 0) {
+            this.deck.push(...this.discardPile);
+            this.discardPile = [];
+            this.deck = shuffleDeck(this.deck);
+        }
     }
 
     // --- Action Management ---
@@ -293,7 +317,8 @@ export class Game {
                 });
                 if (target.hasCard(coupTargetCard)) {
                     const cards = target.getCardsOfType(coupTargetCard);
-                    target.removeCard(cards[0].id);
+                    const removed = target.removeCard(cards[0].id);
+                    if (removed) this.discardPile.push(removed);
                     if (target.cards.length === 0) target.eliminate();
                 }
                 // Miss: coins spent, nothing happens to target
@@ -373,7 +398,8 @@ export class Game {
             challengeableBy,
             blockableBy,
             responses: {},
-            timeoutDuration: 30000,
+            timeoutDuration: 10000,
+            startedAt: Date.now(),
             canBlock,
             canChallenge,
         };
@@ -729,6 +755,7 @@ export class Game {
                 pendingCardLoss: false,
             };
         }
+        this.discardPile.push(card);
         this.playersWhoMustLoseCard.delete(playerId);
 
         this.actionHistory.push({
@@ -761,6 +788,16 @@ export class Game {
             this.finalizePendingResolution();
         }
         return { success: true, eliminated, gameOver: false, pendingCardLoss };
+    }
+
+    public autoResolveAction(): void {
+        this.pendingResolution = "action_success";
+        this.finalizePendingResolution();
+    }
+
+    public autoResolveBlock(): void {
+        this.pendingResolution = "action_fail";
+        this.finalizePendingResolution();
     }
 
     public finalizePendingResolution(): void {
@@ -820,7 +857,9 @@ export class Game {
             case ActionType.EXCHANGE: {
                 const drawCount = isDouble ? 3 : 2;
                 const drawn: Card[] = [];
-                for (let i = 0; i < drawCount && this.deck.length > 0; i++) {
+                for (let i = 0; i < drawCount; i++) {
+                    this.reshuffleIfNeeded();
+                    if (this.deck.length === 0) break;
                     drawn.push(this.deck.pop()!);
                 }
                 if (this.pendingAction) {
@@ -861,8 +900,7 @@ export class Game {
         const returnCards = allOptions.filter((c) => !keepCardIds.includes(c.id));
 
         player.cards = keptCards;
-        this.deck.push(...returnCards);
-        this.deck = shuffleDeck(this.deck);
+        this.discardPile.push(...returnCards);
         this.pendingAction = null;
         this.phase = GamePhase.PLAYING;
         if (!this.isGameOver()) this.nextTurn();
