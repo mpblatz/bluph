@@ -1,7 +1,81 @@
 @import "tailwindcss";
 
+:root {
+    --bg: #f8f8f8;
+    --card-bg: #ffffff;
+    --text: #1a1a1a;
+    --text-muted: #6b7280;
+    --text-faint: #9ca3af;
+    --text-very-faint: #c4c4c4;
+    --accent: #ff5f15;
+    --table: #ef7339;
+    --table-accent: #c45d2e;
+    --border: rgba(0, 0, 0, 0.08);
+    --border-hover: rgba(0, 0, 0, 0.14);
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    --shadow-hover: 0 8px 30px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.04);
+    --btn-bg: rgba(0, 0, 0, 0.03);
+    --btn-border: rgba(0, 0, 0, 0.08);
+    --btn-hover-border: rgba(0, 0, 0, 0.2);
+    --divider: rgba(0, 0, 0, 0.06);
+}
+
 * {
     font-family: "Sniglet", system-ui;
     font-weight: 400;
     font-style: normal;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+    font-family: "Sniglet", system-ui;
+}
+
+body {
+    background: var(--bg);
+    color: var(--text);
+}
+
+/* Form elements */
+input,
+textarea,
+select {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: "Sniglet", system-ui;
+    font-size: 13px;
+    transition: border-color 0.2s ease;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+    outline: none;
+    border-color: var(--border-hover);
+}
+
+input::placeholder,
+textarea::placeholder {
+    color: var(--text-faint);
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+    width: 6px;
+}
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+::-webkit-scrollbar-thumb {
+    background: var(--text-very-faint);
+    border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: var(--text-faint);
 }

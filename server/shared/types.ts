@@ -15,6 +15,14 @@ export enum ActionType {
     STEAL = "steal",
     EXCHANGE = "exchange",
     BLOCK = "block",
+    CHALLENGE_SUCCESS = "challenge_success",
+    CHALLENGE_FAIL = "challenge_fail",
+    BLOCK_DECLARED = "block_declared",
+    BLOCK_CHALLENGE_SUCCESS = "block_challenge_success",
+    BLOCK_CHALLENGE_FAIL = "block_challenge_fail",
+    CARD_LOST = "card_lost",
+    PLAYER_ELIMINATED = "player_eliminated",
+    TURN_SKIPPED = "turn_skipped",
 }
 
 export enum GamePhase {
@@ -49,6 +57,8 @@ export interface GameAction {
     cardClaimed?: CardType;
     isDouble?: boolean;
     coupTargetCard?: CardType;
+    challengerId?: string;
+    cardRevealed?: string;
     timestamp: Date;
 }
 
@@ -117,4 +127,5 @@ export interface GameState {
     hostPlayerId: string;
     playersWhoMustLoseCard: string[];
     ruleset: Ruleset;
+    turnStartedAt?: number;
 }

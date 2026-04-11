@@ -3,6 +3,8 @@ import { useSocket } from "../hooks/useSocket";
 import { type GameState, type PlayerState, type PublicPlayerState } from "../../../server/shared/types";
 import { Link, useNavigate } from "react-router-dom";
 import { useGame } from "../context/GameContext";
+import CopyCode from "../components/CopyCode";
+
 
 export default function JoinPage() {
     const navigate = useNavigate();
@@ -47,54 +49,59 @@ export default function JoinPage() {
     };
 
     return (
-        <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center">
+        <div className="min-h-screen flex flex-col items-center justify-center" style={{ background: "var(--bg)", color: "var(--text)" }}>
             <div className="flex flex-col items-center gap-8 w-80">
-                <Link
-                    to="/"
-                    className="text-5xl font-bold tracking-tight text-white hover:text-gray-300 transition-colors"
-                >
-                    bluph
-                </Link>
+                <div className="flex items-center gap-3">
+                    <Link
+                        to="/"
+                        className="text-4xl font-bold tracking-tight transition-colors"
+                        style={{ color: "var(--text)" }}
+                    >
+                        bluph
+                    </Link>
+                </div>
 
                 {gameData?.code ? (
                     <>
-                        <div className="w-full bg-gray-900 border border-gray-800 rounded-lg p-5 flex flex-col gap-4">
-                            <div className="text-center">
-                                <p className="text-xs text-gray-500 uppercase tracking-widest mb-1">Game Code</p>
-                                <p className="font-mono text-3xl font-bold text-yellow-400 tracking-widest">
-                                    {gameData.code}
-                                </p>
-                            </div>
+                        <div
+                            className="w-full rounded-xl p-5 flex flex-col gap-4"
+                            style={{ background: "var(--card-bg)", border: "1px solid var(--border)" }}
+                        >
+                            <CopyCode code={gameData.code} size="lg" />
 
-                            <hr className="border-gray-800" />
+                            <hr style={{ borderColor: "var(--border)" }} />
 
                             <div className="flex flex-col gap-1.5">
-                                <p className="text-xs text-gray-500 uppercase tracking-widest">Players</p>
+                                <p className="text-xs uppercase tracking-widest" style={{ color: "var(--text-faint)", letterSpacing: "0.08em" }}>Players</p>
                                 {gameData?.players?.map((player, index) => (
                                     <div
                                         key={player.id || index}
-                                        className="flex items-center justify-between bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm"
+                                        className="flex items-center justify-between rounded-lg px-3 py-2 text-sm"
+                                        style={{ background: "var(--btn-bg)", border: "1px solid var(--border)" }}
                                     >
-                                        <span>{player.name}</span>
+                                        <span style={{ color: "var(--text)" }}>{player.name}</span>
                                         {gameData.hostPlayerId === player.id && (
-                                            <span className="text-xs text-yellow-500 font-medium">host</span>
+                                            <span className="text-xs font-medium" style={{ color: "var(--accent)" }}>host</span>
                                         )}
                                     </div>
                                 ))}
                             </div>
 
-                            <p className="text-xs text-gray-500 text-center">Waiting for the host to start...</p>
+                            <p className="text-xs text-center" style={{ color: "var(--text-faint)" }}>Waiting for the host to start...</p>
                         </div>
                     </>
                 ) : (
-                    <div className="w-full bg-gray-900 border border-gray-800 rounded-lg p-5 flex flex-col gap-3">
-                        <p className="text-xs text-gray-500 uppercase tracking-widest">Join a game</p>
+                    <div
+                        className="w-full rounded-xl p-5 flex flex-col gap-3"
+                        style={{ background: "var(--card-bg)", border: "1px solid var(--border)" }}
+                    >
+                        <p className="text-xs uppercase tracking-widest" style={{ color: "var(--text-faint)", letterSpacing: "0.08em" }}>Join a game</p>
                         <input
                             type="text"
                             value={name}
                             onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
                             placeholder="Your name"
-                            className="bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
+                            className="px-3 py-2 text-sm"
                         />
                         <input
                             type="text"
@@ -102,18 +109,24 @@ export default function JoinPage() {
                             onChange={(e: ChangeEvent<HTMLInputElement>) => setGameCode(e.target.value.toUpperCase())}
                             onKeyDown={(e) => e.key === "Enter" && joinGame()}
                             placeholder="Game code"
-                            className="bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-gray-500 font-mono tracking-widest uppercase"
+                            className="px-3 py-2 text-sm font-mono tracking-widest uppercase"
                         />
                         <button
                             onClick={joinGame}
                             disabled={!name.trim() || !gameCode.trim()}
-                            className="bg-white text-gray-950 font-semibold py-2.5 rounded hover:bg-gray-200 disabled:opacity-40 transition-colors text-sm"
+                            className="font-semibold py-2.5 rounded-lg disabled:opacity-40 transition-all text-sm"
+                            style={{
+                                background: "color-mix(in srgb, var(--accent) 12%, transparent)",
+                                border: "1px solid color-mix(in srgb, var(--accent) 24%, transparent)",
+                                color: "var(--accent)",
+                            }}
                         >
                             Join Game
                         </button>
                         <Link
                             to="/"
-                            className="text-center text-xs text-gray-600 hover:text-gray-400 transition-colors"
+                            className="text-center text-xs transition-colors"
+                            style={{ color: "var(--text-faint)" }}
                         >
                             Back
                         </Link>

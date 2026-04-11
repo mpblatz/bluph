@@ -28,6 +28,8 @@ export class Game {
     public playersWhoMustLoseCard: Set<string>;
     public chatHistory: { id: string; playerId: string; playerName: string; text: string; timestamp: Date }[];
     public readonly ruleset: Ruleset;
+    public turnStartedAt: number = 0;
+    public turnTimerHandle: ReturnType<typeof setTimeout> | null = null;
     private pendingResolution: "action_success" | "action_fail" | "next_turn";
 
     constructor(gameCode: string, hostPlayerId: string, ruleset: Ruleset = Ruleset.STANDARD) {
@@ -92,6 +94,8 @@ export class Game {
         this.pendingResolution = "next_turn";
         this.currentPlayerIndex = 0;
         this.phase = GamePhase.WAITING;
+        this.turnStartedAt = 0;
+        if (this.turnTimerHandle) { clearTimeout(this.turnTimerHandle); this.turnTimerHandle = null; }
         this.updateActivity();
     }
 
@@ -107,6 +111,7 @@ export class Game {
         }
         this.phase = GamePhase.PLAYING;
         this.currentPlayerIndex = 0;
+        this.turnStartedAt = Date.now();
         return true;
     }
 
@@ -127,6 +132,7 @@ export class Game {
             hostPlayerId: this.hostPlayerId,
             playersWhoMustLoseCard: Array.from(this.playersWhoMustLoseCard),
             ruleset: this.ruleset,
+            turnStartedAt: this.turnStartedAt,
         };
     }
 
@@ -152,6 +158,7 @@ export class Game {
         do {
             this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
         } while (!this.players[this.currentPlayerIndex].isAlive);
+        this.turnStartedAt = Date.now();
     }
 
     public isGameOver(): boolean {
@@ -161,6 +168,7 @@ export class Game {
     public endGame(): void {
         this.phase = GamePhase.ENDED;
         this.pendingAction = null;
+        if (this.turnTimerHandle) { clearTimeout(this.turnTimerHandle); this.turnTimerHandle = null; }
     }
 
     public getWinner(): Player | null {
@@ -435,6 +443,14 @@ export class Game {
                     const newCard = this.deck.pop()!;
                     actor.addCard(newCard);
                 }
+                this.actionHistory.push({
+                    id: crypto.randomUUID(),
+                    type: ActionType.CHALLENGE_FAIL,
+                    playerId: responderId,
+                    targetId: actorId,
+                    cardClaimed: claimedCard,
+                    timestamp: new Date(),
+                });
                 this.playersWhoMustLoseCard.add(responderId);
                 this.pendingResolution = "action_success";
                 return {
@@ -446,6 +462,14 @@ export class Game {
                 };
             } else {
                 // Challenge succeeded: actor was bluffing, action fails, coins refunded
+                this.actionHistory.push({
+                    id: crypto.randomUUID(),
+                    type: ActionType.CHALLENGE_SUCCESS,
+                    playerId: responderId,
+                    targetId: actorId,
+                    cardClaimed: claimedCard,
+                    timestamp: new Date(),
+                });
                 this.playersWhoMustLoseCard.add(actorId);
                 const cost = this.getActionCost(pa.action.type);
                 if (cost > 0) actor.addCoins(cost);
@@ -491,6 +515,15 @@ export class Game {
             };
             pa.responses[responderId] = ResponseType.BLOCK;
             this.phase = GamePhase.BLOCK_PHASE;
+            this.actionHistory.push({
+                id: crypto.randomUUID(),
+                type: ActionType.BLOCK_DECLARED,
+                playerId: responderId,
+                targetId: actorId,
+                cardClaimed,
+                isDouble: blockIsDouble || undefined,
+                timestamp: new Date(),
+            });
             return { success: true, event: "block_declared" };
         }
 
@@ -573,6 +606,14 @@ export class Game {
                     blocker.addCard(newCard);
                     this.pendingResolution = "action_fail";
                 }
+                this.actionHistory.push({
+                    id: crypto.randomUUID(),
+                    type: ActionType.BLOCK_CHALLENGE_FAIL,
+                    playerId: responderId,
+                    targetId: block.blockerId,
+                    cardClaimed: block.cardClaimed,
+                    timestamp: new Date(),
+                });
                 this.playersWhoMustLoseCard.add(responderId);
                 return {
                     success: true,
@@ -583,13 +624,27 @@ export class Game {
                 };
             } else {
                 // Block challenge succeeded: blocker was bluffing
+                this.actionHistory.push({
+                    id: crypto.randomUUID(),
+                    type: ActionType.BLOCK_CHALLENGE_SUCCESS,
+                    playerId: responderId,
+                    targetId: block.blockerId,
+                    cardClaimed: block.cardClaimed,
+                    timestamp: new Date(),
+                });
                 // Dylan's Gambit: Waukegan + assassination + blocker bluffed = lose ALL cards
                 if (this.ruleset === Ruleset.WAUKEGAN && this.pendingAction!.action.type === ActionType.ASSASSINATE) {
                     for (const card of [...blocker.cards]) {
                         blocker.removeCard(card.id);
                     }
                     blocker.eliminate();
-                    this.pendingResolution = "action_success"; // Assassination "succeeds" (blocker eliminated)
+                    this.actionHistory.push({
+                        id: crypto.randomUUID(),
+                        type: ActionType.PLAYER_ELIMINATED,
+                        playerId: block.blockerId,
+                        timestamp: new Date(),
+                    });
+                    this.pendingResolution = "action_success";
                     return {
                         success: true,
                         event: "challenge_resolved",
@@ -676,10 +731,24 @@ export class Game {
         }
         this.playersWhoMustLoseCard.delete(playerId);
 
+        this.actionHistory.push({
+            id: crypto.randomUUID(),
+            type: ActionType.CARD_LOST,
+            playerId,
+            cardRevealed: card.type,
+            timestamp: new Date(),
+        });
+
         let eliminated = false;
         if (player.cards.length === 0) {
             player.eliminate();
             eliminated = true;
+            this.actionHistory.push({
+                id: crypto.randomUUID(),
+                type: ActionType.PLAYER_ELIMINATED,
+                playerId,
+                timestamp: new Date(),
+            });
         }
 
         if (this.isGameOver()) {

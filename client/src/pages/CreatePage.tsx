@@ -3,6 +3,8 @@ import { useSocket } from "../hooks/useSocket";
 import type { GameState, PlayerState, PublicPlayerState } from "../../../server/shared/types";
 import { Link, useNavigate } from "react-router-dom";
 import { useGame } from "../context/GameContext";
+import CopyCode from "../components/CopyCode";
+
 
 export default function CreatePage() {
     const navigate = useNavigate();
@@ -10,7 +12,11 @@ export default function CreatePage() {
     const [name, setName] = useState<string>("");
     const [gameCode, setGameCode] = useState<string>("");
     const [ruleset, setRuleset] = useState<string>("standard");
-    const { gameData, setPlayerData, setGameData } = useGame();
+    const { gameData, setPlayerData, setGameData, clearAllData } = useGame();
+
+    useEffect(() => {
+        clearAllData();
+    }, []);
 
     useEffect(() => {
         if (!socket) return;
@@ -51,38 +57,39 @@ export default function CreatePage() {
     };
 
     return (
-        <div className="min-h-screen bg-gray-950 text-white flex flex-col items-center justify-center">
+        <div className="min-h-screen flex flex-col items-center justify-center" style={{ background: "var(--bg)", color: "var(--text)" }}>
             <div className="flex flex-col items-center gap-8 w-80">
-                <Link
-                    to="/"
-                    className="text-5xl font-bold tracking-tight text-white hover:text-gray-300 transition-colors"
-                >
-                    bluph
-                </Link>
+                <div className="flex items-center gap-3">
+                    <Link
+                        to="/"
+                        className="text-4xl font-bold tracking-tight transition-colors"
+                        style={{ color: "var(--text)" }}
+                    >
+                        bluph
+                    </Link>
+                </div>
 
                 {gameCode ? (
                     <>
-                        <div className="w-full bg-gray-900 border border-gray-800 rounded-lg p-5 flex flex-col gap-4">
-                            <div className="text-center">
-                                <p className="text-xs text-gray-500 uppercase tracking-widest mb-1">Game Code</p>
-                                <p className="font-mono text-3xl font-bold text-yellow-400 tracking-widest">
-                                    {gameCode}
-                                </p>
-                                <p className="text-xs text-gray-500 mt-1">Share this with your friends</p>
-                            </div>
+                        <div
+                            className="w-full rounded-xl p-5 flex flex-col gap-4"
+                            style={{ background: "var(--card-bg)", border: "1px solid var(--border)" }}
+                        >
+                            <CopyCode code={gameData?.code ?? gameCode} size="lg" />
 
-                            <hr className="border-gray-800" />
+                            <hr style={{ borderColor: "var(--border)" }} />
 
                             <div className="flex flex-col gap-1.5">
-                                <p className="text-xs text-gray-500 uppercase tracking-widest">Players</p>
+                                <p className="text-xs uppercase tracking-widest" style={{ color: "var(--text-faint)", letterSpacing: "0.08em" }}>Players</p>
                                 {gameData?.players?.map((player, index) => (
                                     <div
                                         key={player.id || index}
-                                        className="flex items-center justify-between bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm"
+                                        className="flex items-center justify-between rounded-lg px-3 py-2 text-sm"
+                                        style={{ background: "var(--btn-bg)", border: "1px solid var(--border)" }}
                                     >
-                                        <span>{player.name}</span>
+                                        <span style={{ color: "var(--text)" }}>{player.name}</span>
                                         {gameData.hostPlayerId === player.id && (
-                                            <span className="text-xs text-yellow-500 font-medium">host</span>
+                                            <span className="text-xs font-medium" style={{ color: "var(--accent)" }}>host</span>
                                         )}
                                     </div>
                                 ))}
@@ -91,34 +98,50 @@ export default function CreatePage() {
 
                         <button
                             onClick={startGame}
-                            className="w-full bg-white text-gray-950 font-semibold py-2.5 rounded hover:bg-gray-200 transition-colors text-sm"
+                            className="w-full font-semibold py-2.5 rounded-lg transition-all text-sm"
+                            style={{
+                                background: "color-mix(in srgb, var(--accent) 12%, transparent)",
+                                border: "1px solid color-mix(in srgb, var(--accent) 24%, transparent)",
+                                color: "var(--accent)",
+                            }}
                         >
                             Start Game
                         </button>
                     </>
                 ) : (
-                    <div className="w-full bg-gray-900 border border-gray-800 rounded-lg p-5 flex flex-col gap-3">
-                        <p className="text-xs text-gray-500 uppercase tracking-widest">Create a new game</p>
+                    <div
+                        className="w-full rounded-xl p-5 flex flex-col gap-3"
+                        style={{ background: "var(--card-bg)", border: "1px solid var(--border)" }}
+                    >
+                        <p className="text-xs uppercase tracking-widest" style={{ color: "var(--text-faint)", letterSpacing: "0.08em" }}>Create a new game</p>
                         <input
                             type="text"
                             value={name}
                             onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
                             onKeyDown={(e) => e.key === "Enter" && createGame()}
                             placeholder="Your name"
-                            className="bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-gray-500"
+                            className="px-3 py-2 text-sm"
                         />
-                        <div className="flex rounded overflow-hidden border border-gray-700">
+                        <div className="flex rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
                             <button
                                 type="button"
                                 onClick={() => setRuleset("standard")}
-                                className={`flex-1 py-2 text-xs font-semibold transition-colors ${ruleset === "standard" ? "bg-white text-gray-950" : "bg-gray-800 text-gray-400 hover:text-gray-200"}`}
+                                className="flex-1 py-2 text-xs font-semibold transition-all"
+                                style={{
+                                    background: ruleset === "standard" ? "color-mix(in srgb, var(--accent) 12%, transparent)" : "var(--btn-bg)",
+                                    color: ruleset === "standard" ? "var(--accent)" : "var(--text-faint)",
+                                }}
                             >
                                 Standard
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setRuleset("waukegan")}
-                                className={`flex-1 py-2 text-xs font-semibold transition-colors ${ruleset === "waukegan" ? "bg-yellow-400 text-gray-950" : "bg-gray-800 text-gray-400 hover:text-gray-200"}`}
+                                className="flex-1 py-2 text-xs font-semibold transition-all"
+                                style={{
+                                    background: ruleset === "waukegan" ? "rgba(168, 85, 247, 0.12)" : "var(--btn-bg)",
+                                    color: ruleset === "waukegan" ? "#a855f7" : "var(--text-faint)",
+                                }}
                             >
                                 Waukegan
                             </button>
@@ -126,13 +149,19 @@ export default function CreatePage() {
                         <button
                             onClick={createGame}
                             disabled={!name.trim()}
-                            className="bg-white text-gray-950 font-semibold py-2.5 rounded hover:bg-gray-200 disabled:opacity-40 transition-colors text-sm"
+                            className="font-semibold py-2.5 rounded-lg disabled:opacity-40 transition-all text-sm"
+                            style={{
+                                background: "color-mix(in srgb, var(--accent) 12%, transparent)",
+                                border: "1px solid color-mix(in srgb, var(--accent) 24%, transparent)",
+                                color: "var(--accent)",
+                            }}
                         >
                             Create Game
                         </button>
                         <Link
                             to="/"
-                            className="text-center text-xs text-gray-600 hover:text-gray-400 transition-colors"
+                            className="text-center text-xs transition-colors"
+                            style={{ color: "var(--text-faint)" }}
                         >
                             Back
                         </Link>

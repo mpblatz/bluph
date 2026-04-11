@@ -1,11 +1,52 @@
 import { Server, Socket } from "socket.io";
-import { ResponseType } from "../../shared/types.js";
+import { ActionType, GamePhase, ResponseType, Ruleset } from "../../shared/types.js";
 import { Game } from "../game/Game.js";
 import { GameService } from "../services/GameService.js";
 import { PlayerService } from "../services/PlayerService.js";
+import crypto from "crypto";
+
+const TURN_TIMER_MS = 20000;
 
 function broadcastToGame(io: Server, game: Game, _playerService: PlayerService): void {
     io.to(game.code).emit("game-state-update", { gameState: game.getGameState() });
+}
+
+function startTurnTimer(io: Server, game: Game, playerService: PlayerService): void {
+    if (game.turnTimerHandle) { clearTimeout(game.turnTimerHandle); game.turnTimerHandle = null; }
+    if (game.phase !== GamePhase.PLAYING || game.pendingAction !== null) return;
+
+    const currentPlayer = game.getCurrentPlayer();
+    if (!currentPlayer) return;
+
+    game.turnTimerHandle = setTimeout(() => {
+        game.turnTimerHandle = null;
+        const player = game.getCurrentPlayer();
+        if (!player || game.phase !== GamePhase.PLAYING || game.pendingAction !== null) return;
+
+        const canIncome = !(
+            (game.ruleset === Ruleset.STANDARD && player.coins >= 10) ||
+            (game.ruleset === Ruleset.WAUKEGAN && player.coins >= 10)
+        );
+
+        if (canIncome) {
+            game.declareAction(player.id, ActionType.INCOME);
+        } else {
+            game.actionHistory.push({
+                id: crypto.randomUUID(),
+                type: ActionType.TURN_SKIPPED,
+                playerId: player.id,
+                timestamp: new Date(),
+            });
+            game.nextTurn();
+        }
+
+        broadcastToGame(io, game, playerService);
+        startTurnTimer(io, game, playerService);
+    }, TURN_TIMER_MS);
+}
+
+function cancelTurnTimer(game: Game): void {
+    if (game.turnTimerHandle) { clearTimeout(game.turnTimerHandle); game.turnTimerHandle = null; }
 }
 
 function handleCreateGame(socket: Socket, _io: Server, gameService: GameService, playerService: PlayerService) {
@@ -85,6 +126,7 @@ function handleStartGame(socket: Socket, io: Server, gameService: GameService, p
             if (game.startGame()) {
                 // Emit game-started to all players in the room so they can navigate to the game page
                 io.to(gameCode).emit("game-started", game.getGameState());
+                startTurnTimer(io, game, playerService);
                 callback({ success: true });
             } else {
                 callback({ success: false, error: "Cannot start game" });
@@ -181,6 +223,7 @@ function handlePerformAction(socket: Socket, io: Server, gameService: GameServic
             if (!result.success) return callback({ success: false, error: result.error });
 
             broadcastToGame(io, game, playerService);
+            startTurnTimer(io, game, playerService);
             callback({ success: true, immediate: result.immediate });
         } catch (error) {
             console.error("Error performing action:", error);
@@ -211,6 +254,7 @@ function handleRespondToAction(socket: Socket, io: Server, gameService: GameServ
             }
 
             broadcastToGame(io, game, playerService);
+            startTurnTimer(io, game, playerService);
             callback({ success: true, event: result.event });
         } catch (error) {
             console.error("Error responding to action:", error);
@@ -244,6 +288,7 @@ function handleRespondToBlock(socket: Socket, io: Server, gameService: GameServi
             }
 
             broadcastToGame(io, game, playerService);
+            startTurnTimer(io, game, playerService);
             callback({ success: true, event: result.event });
         } catch (error) {
             console.error("Error responding to block:", error);
@@ -270,6 +315,7 @@ function handleChooseCardToLose(socket: Socket, io: Server, gameService: GameSer
 
             // finalizePendingResolution is called internally by loseCard when no more pending losses
             broadcastToGame(io, game, playerService);
+            startTurnTimer(io, game, playerService);
             callback({ success: true, eliminated: result.eliminated, gameOver: result.gameOver });
         } catch (error) {
             console.error("Error choosing card to lose:", error);
@@ -295,6 +341,7 @@ function handleChooseExchangeCards(socket: Socket, io: Server, gameService: Game
             if (!result.success) return callback({ success: false, error: result.error });
 
             broadcastToGame(io, game, playerService);
+            startTurnTimer(io, game, playerService);
             callback({ success: true });
         } catch (error) {
             console.error("Error choosing exchange cards:", error);
@@ -313,11 +360,37 @@ function handleResetGame(socket: Socket, io: Server, gameService: GameService, p
             const game = gameService.getGame(gameCode);
             if (!game) return callback({ success: false, error: "Game not found" });
 
+            cancelTurnTimer(game);
             game.resetGame();
             io.to(gameCode).emit("game-state-update", { gameState: game.getGameState() });
             callback({ success: true });
         } catch (error) {
             console.error("Error resetting game:", error);
+            callback({ success: false, error: "Server error" });
+        }
+    };
+}
+
+function handleEndGame(socket: Socket, io: Server, gameService: GameService, playerService: PlayerService) {
+    return async (data: any, callback: Function) => {
+        try {
+            const { gameCode } = data;
+            const player = playerService.getPlayerBySocket(socket.id);
+            if (!player) return callback({ success: false, error: "Player not found" });
+
+            const game = gameService.getGame(gameCode);
+            if (!game) return callback({ success: false, error: "Game not found" });
+            if (game.hostPlayerId !== player.id) {
+                return callback({ success: false, error: "Only host can end game" });
+            }
+
+            cancelTurnTimer(game);
+            game.endGame();
+            io.to(gameCode).emit("game-ended");
+            gameService.removeGame(gameCode);
+            callback({ success: true });
+        } catch (error) {
+            console.error("Error ending game:", error);
             callback({ success: false, error: "Server error" });
         }
     };
@@ -376,6 +449,7 @@ export function registerGameHandlers(
     socket.on("choose-card-to-lose", handleChooseCardToLose(socket, io, gameService, playerService));
     socket.on("choose-exchange-cards", handleChooseExchangeCards(socket, io, gameService, playerService));
     socket.on("reset-game", handleResetGame(socket, io, gameService, playerService));
+    socket.on("end-game", handleEndGame(socket, io, gameService, playerService));
 
     // Chat events
     socket.on("send-chat-message", handleChatMessage(socket, io, gameService, playerService));
