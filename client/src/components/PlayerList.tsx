@@ -1,0 +1,34 @@
+import type { GameState } from "../../../server/shared/types";
+
+export default function PlayerList({ game }: { game: GameState }) {
+    return (
+        <div>
+            <h2 className="text-sm" style={{ color: "var(--text-muted)" }}>
+                Players ({game.players.length} of {game.maxPlayers})
+            </h2>
+            <ul className="mt-2 flex flex-col gap-1">
+                {game.players.map((player) => {
+                    const isHost = game.hostPlayerId === player.id;
+                    const status = isHost ? "Host" : player.isReady ? "Ready" : "Not ready";
+                    const color = isHost
+                        ? "var(--accent-text)"
+                        : player.isReady
+                          ? "var(--ready)"
+                          : "var(--text-muted)";
+                    return (
+                        <li
+                            key={player.id}
+                            className="flex items-center justify-between gap-3 rounded-lg px-3 min-h-9"
+                            style={{ background: "var(--divider)" }}
+                        >
+                            <span className="min-w-0 truncate">{player.name}</span>
+                            <span className="text-sm shrink-0" style={{ color }}>
+                                {status}
+                            </span>
+                        </li>
+                    );
+                })}
+            </ul>
+        </div>
+    );
+}

@@ -4,7 +4,15 @@ import type { GameState, PlayerState, PublicPlayerState } from "../../../server/
 import { Link, useNavigate } from "react-router-dom";
 import { useGame } from "../context/GameContext";
 import CopyCode from "../components/CopyCode";
+import PlayerList from "../components/PlayerList";
+import SetupPanel from "../components/SetupPanel";
 import { WAUKEGAN_SUMMARY } from "../lib/rules";
+import { SERVER_UNREACHABLE } from "../lib/session";
+
+const RULESETS = [
+    { id: "standard", label: "Standard", activeStyle: { background: "var(--accent)", color: "var(--on-accent)" } },
+    { id: "waukegan", label: "Waukegan (house rules)", activeStyle: { background: "var(--waukegan)", color: "#fff" } },
+];
 
 
 export default function CreatePage() {
@@ -13,6 +21,8 @@ export default function CreatePage() {
     const [name, setName] = useState<string>("");
     const [gameCode, setGameCode] = useState<string>("");
     const [ruleset, setRuleset] = useState<string>("standard");
+    const [error, setError] = useState("");
+    const [busy, setBusy] = useState(false);
     const { gameData, setPlayerData, setGameData, clearAllData } = useGame();
 
     useEffect(() => {
@@ -43,11 +53,21 @@ export default function CreatePage() {
     }, [socket]);
 
     const createGame = () => {
-        if (!socket || !name) return;
-        socket.emit(
+        if (!socket || !name.trim() || busy) return;
+        setBusy(true);
+        setError("");
+        socket.timeout(8000).emit(
             "create-game",
-            { playerName: name, ruleset },
-            (response: { success: boolean; gameCode: string; gameState: GameState; playerState: PlayerState }) => {
+            { playerName: name.trim(), ruleset },
+            (
+                timedOut: Error | null,
+                response?: { success: boolean; gameCode: string; gameState: GameState; playerState: PlayerState },
+            ) => {
+                setBusy(false);
+                if (timedOut || !response?.success) {
+                    setError(SERVER_UNREACHABLE);
+                    return;
+                }
                 setGameCode(response.gameCode);
                 setGameData(response.gameState);
                 setPlayerData(response.playerState);
@@ -62,136 +82,92 @@ export default function CreatePage() {
         });
     };
 
-    return (
-        <div className="min-h-screen flex flex-col items-center justify-center" style={{ background: "var(--bg)", color: "var(--text)" }}>
-            <div className="flex flex-col items-center gap-8 w-80">
-                <div className="flex items-center gap-3">
-                    <Link
-                        to="/"
-                        className="text-4xl font-bold tracking-tight transition-colors"
-                        style={{ color: "var(--text)" }}
-                    >
-                        bluph
-                    </Link>
+    if (gameCode && gameData) {
+        const guests = gameData.players.filter((p) => p.id !== gameData.hostPlayerId);
+        const allReady = guests.length > 0 && guests.every((p) => p.isReady);
+        return (
+            <SetupPanel cards={gameData.players.length}>
+                <h1 className="text-xl text-center">Share this code with friends</h1>
+                <CopyCode code={gameData.code} size="lg" />
+                <PlayerList game={gameData} />
+                <div>
+                    <button type="button" onClick={startGame} disabled={!allReady} className="primary-button">
+                        Start Game
+                    </button>
+                    <p role="status" className="mt-2 text-sm text-center" style={{ color: "var(--text-muted)" }}>
+                        {guests.length === 0
+                            ? "You need at least one more player."
+                            : allReady
+                              ? "Everyone's ready."
+                              : "Waiting for everyone to ready up."}
+                    </p>
                 </div>
+            </SetupPanel>
+        );
+    }
 
-                {gameCode ? (
-                    <>
-                        <div
-                            className="w-full rounded-xl p-5 flex flex-col gap-4"
-                            style={{ background: "var(--card-bg)", border: "1px solid var(--border)" }}
-                        >
-                            <CopyCode code={gameData?.code ?? gameCode} size="lg" />
-
-                            <hr style={{ borderColor: "var(--border)" }} />
-
-                            <div className="flex flex-col gap-1.5">
-                                <p className="text-xs uppercase tracking-widest" style={{ color: "var(--text-faint)", letterSpacing: "0.08em" }}>Players</p>
-                                {gameData?.players?.map((player, index) => (
-                                    <div
-                                        key={player.id || index}
-                                        className="flex items-center justify-between rounded-lg px-3 py-2 text-sm"
-                                        style={{ background: "var(--btn-bg)", border: "1px solid var(--border)" }}
-                                    >
-                                        <span style={{ color: "var(--text)" }}>{player.name}</span>
-                                        <span className="flex items-center gap-2">
-                                            {gameData.hostPlayerId === player.id ? (
-                                                <span className="text-xs font-medium" style={{ color: "var(--accent)" }}>host</span>
-                                            ) : player.isReady ? (
-                                                <span className="text-xs font-medium text-green-500">ready</span>
-                                            ) : (
-                                                <span className="text-xs font-medium" style={{ color: "var(--text-faint)" }}>not ready</span>
-                                            )}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-
-                        {(() => {
-                            const nonHostPlayers = gameData?.players?.filter((p) => p.id !== gameData.hostPlayerId) ?? [];
-                            const allReady = nonHostPlayers.length > 0 && nonHostPlayers.every((p) => p.isReady);
-                            return (
-                                <button
-                                    onClick={startGame}
-                                    disabled={!allReady}
-                                    className="w-full font-semibold py-2.5 rounded-lg transition-all text-sm disabled:opacity-40"
-                                    style={{
-                                        background: "color-mix(in srgb, var(--accent) 12%, transparent)",
-                                        border: "1px solid color-mix(in srgb, var(--accent) 24%, transparent)",
-                                        color: "var(--accent)",
-                                    }}
-                                >
-                                    Start Game
-                                </button>
-                            );
-                        })()}
-                    </>
-                ) : (
-                    <div
-                        className="w-full rounded-xl p-5 flex flex-col gap-3"
-                        style={{ background: "var(--card-bg)", border: "1px solid var(--border)" }}
-                    >
-                        <p className="text-xs uppercase tracking-widest" style={{ color: "var(--text-faint)", letterSpacing: "0.08em" }}>Create a new game</p>
-                        <input
-                            type="text"
-                            value={name}
-                            onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
-                            onKeyDown={(e) => e.key === "Enter" && createGame()}
-                            placeholder="Your name"
-                            className="px-3 py-2 text-sm"
-                        />
-                        <div className="flex rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-                            <button
-                                type="button"
-                                onClick={() => setRuleset("standard")}
-                                className="flex-1 py-2 text-xs font-semibold transition-all"
-                                style={{
-                                    background: ruleset === "standard" ? "color-mix(in srgb, var(--accent) 12%, transparent)" : "var(--btn-bg)",
-                                    color: ruleset === "standard" ? "var(--accent)" : "var(--text-faint)",
-                                }}
+    return (
+        <SetupPanel cards={2}>
+            <h1 className="text-xl">Create a game</h1>
+            <form
+                className="flex flex-col gap-4"
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    createGame();
+                }}
+            >
+                <label className="flex flex-col gap-1.5 text-sm">
+                    Your name
+                    <input
+                        type="text"
+                        autoComplete="nickname"
+                        value={name}
+                        onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
+                        className="field"
+                    />
+                </label>
+                <fieldset>
+                    <legend className="text-sm mb-1.5">Rules</legend>
+                    <div className="flex gap-2">
+                        {RULESETS.map((r) => (
+                            <label
+                                key={r.id}
+                                className="flex-auto min-h-11 px-3 flex items-center justify-center text-center text-sm rounded-lg cursor-pointer transition-colors has-focus-visible:outline-2 outline-offset-2"
+                                style={ruleset === r.id ? r.activeStyle : { background: "var(--divider)" }}
                             >
-                                Standard
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setRuleset("waukegan")}
-                                className="flex-1 py-2 text-xs font-semibold transition-all"
-                                style={{
-                                    background: ruleset === "waukegan" ? "rgba(168, 85, 247, 0.12)" : "var(--btn-bg)",
-                                    color: ruleset === "waukegan" ? "#a855f7" : "var(--text-faint)",
-                                }}
-                            >
-                                Waukegan (house rules)
-                            </button>
-                        </div>
-                        {ruleset === "waukegan" && (
-                            <p className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                                {WAUKEGAN_SUMMARY}
-                            </p>
-                        )}
-                        <button
-                            onClick={createGame}
-                            disabled={!name.trim()}
-                            className="font-semibold py-2.5 rounded-lg disabled:opacity-40 transition-all text-sm"
-                            style={{
-                                background: "color-mix(in srgb, var(--accent) 12%, transparent)",
-                                border: "1px solid color-mix(in srgb, var(--accent) 24%, transparent)",
-                                color: "var(--accent)",
-                            }}
-                        >
-                            Create Game
-                        </button>
-                        <Link
-                            to="/"
-                            className="text-center text-xs transition-colors"
-                            style={{ color: "var(--text-faint)" }}
-                        >
-                            Back
-                        </Link>
+                                <input
+                                    type="radio"
+                                    name="ruleset"
+                                    value={r.id}
+                                    checked={ruleset === r.id}
+                                    onChange={() => setRuleset(r.id)}
+                                    className="sr-only"
+                                />
+                                {r.label}
+                            </label>
+                        ))}
                     </div>
+                    {ruleset === "waukegan" && (
+                        <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                            {WAUKEGAN_SUMMARY}
+                        </p>
+                    )}
+                </fieldset>
+                {error && (
+                    <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
+                        {error}
+                    </p>
                 )}
-            </div>
-        </div>
+                <button type="submit" disabled={!name.trim() || busy} className="primary-button">
+                    {busy ? "Creating..." : "Create Game"}
+                </button>
+            </form>
+            <Link
+                to="/"
+                className="self-center min-h-11 px-4 -my-2 inline-flex items-center text-sm underline underline-offset-4"
+            >
+                Back
+            </Link>
+        </SetupPanel>
     );
 }
