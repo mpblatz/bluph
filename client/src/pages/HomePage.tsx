@@ -42,8 +42,22 @@ export default function HomePage() {
                     animate={{ opacity: 1 }}
                     transition={{ delay: 0.9, duration: 0.5 }}
                 >
-                    Bluph is a fan-made adaptation of Coup by La Mame Games. Not affiliated with or endorsed by the
-                    original creators.
+                    <p>
+                        Bluph is a fan-made adaptation of Coup by La Mame Games. Not affiliated with or endorsed by
+                        the original creators.
+                    </p>
+                    <p>
+                        Made by{" "}
+                        <a
+                            href="https://github.com/mpblatz"
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-block py-1 underline underline-offset-2"
+                            style={{ color: "var(--text)" }}
+                        >
+                            mpblatz
+                        </a>
+                    </p>
                 </motion.footer>
             }
         >
@@ -81,7 +95,7 @@ export default function HomePage() {
             </div>
 
             {/* Hero */}
-            <div className="flex-1 w-full flex flex-col items-center justify-center py-6">
+            <div className="flex-1 w-full flex flex-col items-center justify-center py-3">
                 <BluffFan />
 
                 <motion.h1
