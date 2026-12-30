@@ -49,7 +49,7 @@ export default function HomePage() {
                     <p>
                         Made by{" "}
                         <a
-                            href="https://github.com/mpblatz"
+                            href="https://mpblatz.com"
                             target="_blank"
                             rel="noreferrer"
                             className="inline-block py-1 underline underline-offset-2"
