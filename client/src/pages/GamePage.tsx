@@ -17,6 +17,8 @@ import {
     type PlayerState,
 } from "../../../server/shared/types";
 import { useGame } from "../context/GameContext";
+import { isGameGone } from "../lib/session";
+import { EXCHANGE_DESC } from "../lib/rules";
 
 const ACTION_LABELS: Record<ActionType, string> = {
     [ActionType.INCOME]: "Income",
@@ -153,10 +155,18 @@ export default function GamePage() {
             socket.emit(
                 "reconnect-to-game",
                 { playerId: playerData.id, gameCode: gameData.code },
-                (response: { success: boolean; gameState: GameState; chatHistory?: typeof chatMessages }) => {
+                (response: {
+                    success: boolean;
+                    error?: string;
+                    gameState: GameState;
+                    chatHistory?: typeof chatMessages;
+                }) => {
                     if (response.success) {
                         setGameData(response.gameState);
                         if (response.chatHistory) setChatMessages(response.chatHistory);
+                    } else if (isGameGone(response.error)) {
+                        clearAllData();
+                        navigate("/?ended=gone");
                     }
                 },
             );
@@ -477,7 +487,7 @@ export default function GamePage() {
                         {redirectName ? ` → redirecting to ${redirectName}` : ""}. Waiting for others to respond...
                         {challengeTimeRemaining !== null && (
                             <span
-                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs ${
                                     challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
                                 }`}
                             >
@@ -493,7 +503,7 @@ export default function GamePage() {
                         Waiting for others to respond to the block...
                         {challengeTimeRemaining !== null && (
                             <span
-                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs ${
                                     challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
                                 }`}
                             >
@@ -507,12 +517,12 @@ export default function GamePage() {
                 <div className="p-4 text-center">
                     <p className="font-semibold mb-3" style={{ color: "var(--text)" }}>
                         <span className="text-orange-400">{blockerName}</span> claims {block.isDouble ? "Double " : ""}
-                        <span className="capitalize font-bold">{block.cardClaimed}</span> to block {actionName}
+                        <span className="capitalize">{block.cardClaimed}</span> to block {actionName}
                         {redirectName ? <span className="text-yellow-400"> → redirecting to {redirectName}</span> : ""}.
                         Challenge it?
                         {challengeTimeRemaining !== null && (
                             <span
-                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs ${
                                     challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
                                 }`}
                             >
@@ -561,7 +571,7 @@ export default function GamePage() {
                         . Waiting for others to respond...
                         {challengeTimeRemaining !== null && (
                             <span
-                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs ${
                                     challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
                                 }`}
                             >
@@ -577,7 +587,7 @@ export default function GamePage() {
                         Waiting for others to respond...
                         {challengeTimeRemaining !== null && (
                             <span
-                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs ${
                                     challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
                                 }`}
                             >
@@ -673,7 +683,7 @@ export default function GamePage() {
                         )}
                         {challengeTimeRemaining !== null && (
                             <span
-                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-bold ${
+                                className={`ml-2 inline-block px-2 py-0.5 rounded-full text-xs ${
                                     challengeTimeRemaining <= 3 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
                                 }`}
                             >
@@ -834,7 +844,7 @@ export default function GamePage() {
                             </p>
                             {timeRemaining !== null && (
                                 <span
-                                    className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                                    className={`text-xs px-2 py-0.5 rounded-full ${
                                         timeRemaining <= 5 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
                                     }`}
                                 >
@@ -849,7 +859,7 @@ export default function GamePage() {
                             </p>
                             {timeRemaining !== null && (
                                 <span
-                                    className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                                    className={`text-xs px-2 py-0.5 rounded-full ${
                                         timeRemaining <= 5 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
                                     }`}
                                 >
@@ -1045,7 +1055,7 @@ export default function GamePage() {
                 to take their turn...
                 {timeRemaining !== null && (
                     <span
-                        className={`ml-2 text-xs font-bold px-2 py-0.5 rounded-full ${
+                        className={`ml-2 text-xs px-2 py-0.5 rounded-full ${
                             timeRemaining <= 5 ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
                         }`}
                     >
@@ -1213,10 +1223,10 @@ export default function GamePage() {
                                         >
                                             <div className="flex items-start justify-between gap-1">
                                                 <span>
-                                                    <span className="font-bold text-gray-900">{actorName}</span>{" "}
+                                                    <span className="text-gray-900">{actorName}</span>{" "}
                                                     <span className="text-gray-600">{label}</span>
                                                     {targetName && (
-                                                        <span className="font-bold text-gray-900"> {targetName}</span>
+                                                        <span className="text-gray-900"> {targetName}</span>
                                                     )}
                                                     {action.cardRevealed && (
                                                         <span className="text-gray-600 capitalize"> {action.cardRevealed}</span>
@@ -1397,7 +1407,7 @@ export default function GamePage() {
                                             <div className="flex flex-col items-center gap-2">
                                                 <div
                                                     className={`
-                                                        w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-sm shadow-lg transition-all
+                                                        w-12 h-12 rounded-full flex items-center justify-center text-white text-sm shadow-lg transition-all
                                                         ${isMe ? "bg-blue-500 ring-4 ring-blue-300" : "bg-gray-600"}
                                                         ${isCurrentTurnPlayer && phase === GamePhase.PLAYING ? "ring-4 ring-yellow-400" : ""}
                                                         ${isPlayerReady ? "ring-4 ring-green-400" : ""}
@@ -1496,7 +1506,7 @@ export default function GamePage() {
                                 },
                                 {
                                     name: "Exchange (Ambassador)",
-                                    desc: "Draw 2 cards from the deck, keep any you want, return the rest. Can be challenged.",
+                                    desc: EXCHANGE_DESC,
                                 },
                                 {
                                     name: "Block (Contessa)",

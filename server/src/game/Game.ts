@@ -835,7 +835,8 @@ export class Game {
                 const target = action.targetId ? this.getPlayerById(action.targetId) : null;
                 if (target && target.isAlive) {
                     const stealAmount = isDouble ? 3 : 2;
-                    const stolen = Math.min(stealAmount, target.coins);
+                    const room = this.ruleset === Ruleset.WAUKEGAN ? Math.max(0, 12 - player.coins) : stealAmount;
+                    const stolen = Math.min(stealAmount, target.coins, room);
                     target.removeCoins(stolen);
                     player.addCoins(stolen);
                 }

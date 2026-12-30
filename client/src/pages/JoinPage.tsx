@@ -1,9 +1,10 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useSocket } from "../hooks/useSocket";
-import { type GameState, type PlayerState, type PublicPlayerState } from "../../../server/shared/types";
-import { Link, useNavigate } from "react-router-dom";
+import { GamePhase, type GameState, type PlayerState, type PublicPlayerState } from "../../../server/shared/types";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useGame } from "../context/GameContext";
 import CopyCode from "../components/CopyCode";
+import { isGameGone } from "../lib/session";
 
 
 export default function JoinPage() {
@@ -11,10 +12,32 @@ export default function JoinPage() {
     const { socket } = useSocket(import.meta.env.VITE_SERVER_URL || `http://localhost:${import.meta.env.VITE_SERVER_PORT || 8003}`);
     const [name, setName] = useState<string>("");
     const [gameCode, setGameCode] = useState<string>("");
-    const { gameData, playerData, setPlayerData, setGameData } = useGame();
+    const { gameData, playerData, setPlayerData, setGameData, clearAllData } = useGame();
+    const location = useLocation();
+    // "Join Game" on the home screen always means a new code, even with a game still saved.
+    const [enteringCode, setEnteringCode] = useState(location.state?.enterCode === true);
+    const savedGame = useRef(
+        !enteringCode && gameData?.code && playerData ? { gameCode: gameData.code, playerId: playerData.id } : null,
+    );
 
     useEffect(() => {
         if (!socket) return;
+
+        // A saved lobby may be stale: rejoin it if it still exists, otherwise ask for a code.
+        if (savedGame.current) {
+            socket.emit(
+                "reconnect-to-game",
+                savedGame.current,
+                (response: { success: boolean; error?: string; gameState: GameState }) => {
+                    if (response.success) {
+                        setGameData(response.gameState);
+                        if (response.gameState.phase !== GamePhase.WAITING) navigate("/game");
+                    } else if (isGameGone(response.error)) {
+                        clearAllData();
+                    }
+                },
+            );
+        }
 
         socket.on("player-joined", (data: { gameState: GameState; _playerState: PublicPlayerState }) => {
             setGameData(data.gameState);
@@ -45,6 +68,8 @@ export default function JoinPage() {
                 if (response.success) {
                     setGameData(response.gameState);
                     setPlayerData(response.playerState);
+                    setEnteringCode(false);
+                    navigate("/join", { replace: true });
                 } else {
                     setGameCode("");
                     console.log("Failed to join game");
@@ -66,7 +91,7 @@ export default function JoinPage() {
                     </Link>
                 </div>
 
-                {gameData?.code ? (
+                {!enteringCode && gameData?.code ? (
                     <>
                         <div
                             className="w-full rounded-xl p-5 flex flex-col gap-4"

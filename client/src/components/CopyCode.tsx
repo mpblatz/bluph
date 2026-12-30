@@ -46,7 +46,7 @@ export default function CopyCode({ code, size = "sm" }: { code: string; size?: "
                     Game Code
                 </p>
                 <div
-                    className="inline-flex items-center gap-2 font-mono text-3xl font-bold tracking-widest mt-1 px-3 py-1 rounded-lg"
+                    className="inline-flex items-center gap-2 font-mono text-3xl tracking-widest mt-1 px-3 py-1 rounded-lg"
                     style={{ color: "var(--accent)", background: "var(--btn-bg)", border: "1px solid var(--border)" }}
                 >
                     <span style={{ userSelect: "text" }}>{code}</span>
@@ -64,7 +64,7 @@ export default function CopyCode({ code, size = "sm" }: { code: string; size?: "
 
     return (
         <div
-            className="flex items-center gap-1.5 font-mono text-xs font-bold tracking-widest px-3 py-1 rounded-lg"
+            className="flex items-center gap-1.5 font-mono text-xs tracking-widest px-3 py-1 rounded-lg"
             style={{ color: "var(--accent)", background: "var(--btn-bg)", border: "1px solid var(--border)" }}
         >
             <span style={{ userSelect: "text" }}>{code}</span>

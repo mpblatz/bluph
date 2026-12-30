@@ -4,6 +4,7 @@ import type { GameState, PlayerState, PublicPlayerState } from "../../../server/
 import { Link, useNavigate } from "react-router-dom";
 import { useGame } from "../context/GameContext";
 import CopyCode from "../components/CopyCode";
+import { WAUKEGAN_SUMMARY } from "../lib/rules";
 
 
 export default function CreatePage() {
@@ -161,9 +162,14 @@ export default function CreatePage() {
                                     color: ruleset === "waukegan" ? "#a855f7" : "var(--text-faint)",
                                 }}
                             >
-                                Waukegan
+                                Waukegan (house rules)
                             </button>
                         </div>
+                        {ruleset === "waukegan" && (
+                            <p className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                                {WAUKEGAN_SUMMARY}
+                            </p>
+                        )}
                         <button
                             onClick={createGame}
                             disabled={!name.trim()}

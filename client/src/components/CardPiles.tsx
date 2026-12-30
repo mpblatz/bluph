@@ -39,7 +39,7 @@ const CardPiles = forwardRef<CardPilesRef, CardPilesProps>(({ deckCount, discard
                         <div className="relative">
                             <GameCard faceDown />
                         </div>
-                        <div className="absolute -top-2 -right-2 bg-gray-700 border border-gray-500 text-white text-[10px] font-bold rounded-full w-5 h-5 flex items-center justify-center shadow">
+                        <div className="absolute -top-2 -right-2 bg-gray-700 border border-gray-500 text-white text-[10px] rounded-full w-5 h-5 flex items-center justify-center shadow">
                             {deckCount}
                         </div>
                     </div>
@@ -66,7 +66,7 @@ const CardPiles = forwardRef<CardPilesRef, CardPilesProps>(({ deckCount, discard
                             <GameCard faceDown />
                         </div>
                         {discardCount > 1 && (
-                            <div className="absolute -top-2 -right-2 bg-red-700 border border-red-500 text-white text-[10px] font-bold rounded-full w-5 h-5 flex items-center justify-center shadow">
+                            <div className="absolute -top-2 -right-2 bg-red-700 border border-red-500 text-white text-[10px] rounded-full w-5 h-5 flex items-center justify-center shadow">
                                 {discardCount}
                             </div>
                         )}
