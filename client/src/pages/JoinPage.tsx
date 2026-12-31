@@ -6,6 +6,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useGame } from "../context/GameContext";
 import CopyCode from "../components/CopyCode";
 import ModeNote from "../components/ModeNote";
+import NameField from "../components/NameField";
 import PlayerList from "../components/PlayerList";
 import SetupPanel from "../components/SetupPanel";
 import { isGameGone, SERVER_UNREACHABLE } from "../lib/session";
@@ -15,11 +16,13 @@ const JOIN_ERRORS: Record<string, string> = {
     "Cannot join game": "That game is full or has already started.",
 };
 
-
 export default function JoinPage() {
     const navigate = useNavigate();
-    const { socket } = useSocket(import.meta.env.VITE_SERVER_URL || `http://localhost:${import.meta.env.VITE_SERVER_PORT || 8003}`);
+    const { socket } = useSocket(
+        import.meta.env.VITE_SERVER_URL || `http://localhost:${import.meta.env.VITE_SERVER_PORT || 8003}`,
+    );
     const [name, setName] = useState<string>("");
+    const [face, setFace] = useState<number | null>(null);
     const [gameCode, setGameCode] = useState<string>("");
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
@@ -29,7 +32,9 @@ export default function JoinPage() {
     // "Join Game" on the home screen always means a new code, even with a game still saved.
     const [enteringCode, setEnteringCode] = useState(location.state?.enterCode === true);
     const savedGame = useRef(
-        !enteringCode && gameData?.code && playerData ? { gameCode: gameData.code, playerId: playerData.id, token: playerData.token } : null,
+        !enteringCode && gameData?.code && playerData
+            ? { gameCode: gameData.code, playerId: playerData.id, token: playerData.token }
+            : null,
     );
 
     useEffect(() => {
@@ -73,28 +78,30 @@ export default function JoinPage() {
 
     const joinGame = () => {
         const code = gameCode.trim();
-        if (!socket || !name.trim() || !code || busy) return;
+        if (!socket || !name.trim() || face === null || !code || busy) return;
         setBusy(true);
         setError("");
-        socket.timeout(8000).emit(
-            "join-game",
-            { playerName: name.trim(), gameCode: code },
-            (
-                timedOut: Error | null,
-                response?: { success: boolean; error?: string; gameState: GameState; playerState: PlayerState },
-            ) => {
-                setBusy(false);
-                if (timedOut || !response?.success) {
-                    setError(JOIN_ERRORS[response?.error ?? ""] ?? SERVER_UNREACHABLE);
-                    codeRef.current?.focus();
-                    return;
-                }
-                setGameData(response.gameState);
-                setPlayerData(response.playerState);
-                setEnteringCode(false);
-                navigate("/join", { replace: true });
-            },
-        );
+        socket
+            .timeout(8000)
+            .emit(
+                "join-game",
+                { playerName: name.trim(), face, gameCode: code },
+                (
+                    timedOut: Error | null,
+                    response?: { success: boolean; error?: string; gameState: GameState; playerState: PlayerState },
+                ) => {
+                    setBusy(false);
+                    if (timedOut || !response?.success) {
+                        setError(JOIN_ERRORS[response?.error ?? ""] ?? SERVER_UNREACHABLE);
+                        codeRef.current?.focus();
+                        return;
+                    }
+                    setGameData(response.gameState);
+                    setPlayerData(response.playerState);
+                    setEnteringCode(false);
+                    navigate("/join", { replace: true });
+                },
+            );
     };
 
     if (!enteringCode && gameData?.code) {
@@ -139,16 +146,7 @@ export default function JoinPage() {
                     joinGame();
                 }}
             >
-                <label className="flex flex-col gap-1.5 text-sm">
-                    Your name
-                    <input
-                        type="text"
-                        autoComplete="nickname"
-                        value={name}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
-                        className="field"
-                    />
-                </label>
+                <NameField name={name} onNameChange={setName} face={face} onFaceChange={setFace} />
                 <div className="flex flex-col gap-1.5 text-sm">
                     <label htmlFor="game-code">Game code</label>
                     <input
@@ -174,7 +172,11 @@ export default function JoinPage() {
                         </p>
                     )}
                 </div>
-                <button type="submit" disabled={!name.trim() || !gameCode.trim() || busy} className="primary-button">
+                <button
+                    type="submit"
+                    disabled={!name.trim() || face === null || !gameCode.trim() || busy}
+                    className="primary-button"
+                >
                     {busy ? "Joining..." : "Join Game"}
                 </button>
             </form>

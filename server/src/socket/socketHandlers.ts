@@ -1,5 +1,6 @@
 import { Server, Socket } from "socket.io";
 import { GamePhase, ResponseType } from "../../shared/types.js";
+import { runBots } from "../game/botRunner.js";
 import { Game } from "../game/Game.js";
 import { Player } from "../game/Player.js";
 import { GameService } from "../services/GameService.js";
@@ -11,24 +12,30 @@ const DISCONNECT_GRACE_MS = 1500;
 /** Sends each player their own view. Never emit game state to the whole room: it holds hidden cards. */
 function emitToPlayers(io: Server, game: Game, event: string, payload: (playerId: string) => unknown): void {
     for (const player of game.players) {
-        if (!player.hasLeft) io.to(player.socketId).emit(event, payload(player.id));
+        if (!player.hasLeft && !player.isBot) io.to(player.socketId).emit(event, payload(player.id));
     }
 }
 
-/** Call after every change: keeps the timer matched to what the game is waiting for, then updates everyone. */
-function sync(io: Server, game: Game): void {
+/** Keeps the clock and the AI players matched to what the game is waiting for. */
+function keepMoving(io: Server, game: Game): void {
     game.syncTimer(() => sync(io, game));
+    runBots(game, () => sync(io, game));
+}
+
+/** Call after every change: keeps the game moving, then updates everyone. */
+function sync(io: Server, game: Game): void {
+    keepMoving(io, game);
     emitToPlayers(io, game, "game-state-update", (id) => ({ gameState: game.getGameState(id) }));
 }
 
 function handleCreateGame(socket: Socket, _io: Server, gameService: GameService, playerService: PlayerService) {
     return async (data: any, callback: Function) => {
         try {
-            const { playerName, ruleset } = data;
+            const { playerName, ruleset, face } = data;
             if (!playerName || typeof playerName !== "string") {
                 return callback({ success: false, error: "Invalid player name" });
             }
-            const player = playerService.createPlayer(playerName, socket.id);
+            const player = playerService.createPlayer(playerName, socket.id, face);
             const gameCode = gameService.createGame(player.id, ruleset);
             const game = gameService.getGame(gameCode);
             if (game && game.addPlayer(player)) {
@@ -53,14 +60,14 @@ function handleCreateGame(socket: Socket, _io: Server, gameService: GameService,
 function handleJoinGame(socket: Socket, io: Server, gameService: GameService, playerService: PlayerService) {
     return async (data: any, callback: Function) => {
         try {
-            const { gameCode, playerName } = data;
+            const { gameCode, playerName, face } = data;
             if (!gameCode || !playerName) {
                 return callback({ success: false, error: "Missing required fields" });
             }
             const game = gameService.getGame(gameCode);
             if (!game) return callback({ success: false, error: "Game not found" });
 
-            const player = playerService.createPlayer(playerName, socket.id);
+            const player = playerService.createPlayer(playerName, socket.id, face);
             if (game.addPlayer(player)) {
                 playerService.setPlayerGame(player.id, gameCode);
                 socket.join(gameCode);
@@ -113,7 +120,7 @@ function handleStartGame(socket: Socket, io: Server, gameService: GameService, p
             }
             if (game.startGame()) {
                 // Tells everyone in the lobby to move to the game page
-                game.syncTimer(() => sync(io, game));
+                keepMoving(io, game);
                 emitToPlayers(io, game, "game-started", (id) => game.getGameState(id));
                 callback({ success: true });
             } else {
@@ -223,6 +230,20 @@ function handlePerformAction(socket: Socket, io: Server, gameService: GameServic
     };
 }
 
+function handleStartNamingCoup(socket: Socket, io: Server, gameService: GameService, playerService: PlayerService) {
+    return (data: any) => {
+        try {
+            const player = playerService.getPlayerBySocket(socket.id);
+            const gameCode = player && playerService.getPlayerGameCode(player.id);
+            const game = gameCode && gameService.getGame(gameCode);
+            if (!player || !game) return;
+            if (game.startNamingCoup(player.id, data?.targetId).success) sync(io, game);
+        } catch (error) {
+            console.error("Error starting to name a Coup:", error);
+        }
+    };
+}
+
 function handleRespondToAction(socket: Socket, io: Server, gameService: GameService, playerService: PlayerService) {
     return async (data: any, callback: Function) => {
         try {
@@ -236,11 +257,8 @@ function handleRespondToAction(socket: Socket, io: Server, gameService: GameServ
             const game = gameService.getGame(gameCode);
             if (!game) return callback({ success: false, error: "Game not found" });
 
-            const result = game.respondToAction(player.id, response as ResponseType, cardClaimed, isDouble, redirectTargetId);
+            const result = game.answerClaim(player.id, response as ResponseType, cardClaimed, isDouble, redirectTargetId);
             if (!result.success) return callback({ success: false, error: result.error });
-
-            // When all players allowed, finalize the action
-            if (result.event === "action_resolved") game.finalizePendingResolution();
 
             sync(io, game);
             callback({ success: true, event: result.event });
@@ -264,16 +282,8 @@ function handleRespondToBlock(socket: Socket, io: Server, gameService: GameServi
             const game = gameService.getGame(gameCode);
             if (!game) return callback({ success: false, error: "Game not found" });
 
-            const result = game.respondToBlock(player.id, response as ResponseType);
+            const result = game.answerBlock(player.id, response as ResponseType);
             if (!result.success) return callback({ success: false, error: result.error });
-
-            // When all players allowed the block (block stands, action fails), finalize
-            if (result.event === "block_stands") {
-                game.finalizePendingResolution();
-            } else if (result.event === "challenge_resolved" && !result.needsCardLoss?.length) {
-                // Dylan's Gambit: player already eliminated, finalize immediately
-                game.finalizePendingResolution();
-            }
 
             sync(io, game);
             callback({ success: true, event: result.event });
@@ -401,7 +411,7 @@ function handleLeaveGame(socket: Socket, io: Server, gameService: GameService, p
                 socket.leave(gameCode);
                 playerService.removePlayerFromGame(player.id);
                 playerService.removePlayer(player.id);
-                if (game.players.every((p) => p.hasLeft)) {
+                if (game.isDeserted()) {
                     game.clearTimer();
                     gameService.removeGame(gameCode);
                 } else {
@@ -477,6 +487,33 @@ function handleReadyUp(socket: Socket, io: Server, gameService: GameService, pla
     };
 }
 
+/** The host adds an AI player to the lobby, or takes one out. */
+function handleChangeBots(
+    socket: Socket,
+    io: Server,
+    gameService: GameService,
+    playerService: PlayerService,
+    change: (game: Game, data: any) => boolean,
+) {
+    return (data: any, callback: Function) => {
+        try {
+            const player = playerService.getPlayerBySocket(socket.id);
+            const gameCode = player && playerService.getPlayerGameCode(player.id);
+            const game = gameCode ? gameService.getGame(gameCode) : null;
+            if (!player || !game) return callback({ success: false, error: "Game not found" });
+            if (game.hostPlayerId !== player.id) {
+                return callback({ success: false, error: "Only the host can change the AI players." });
+            }
+            if (!change(game, data)) return callback({ success: false, error: "You can't change that right now." });
+            sync(io, game);
+            callback({ success: true });
+        } catch (error) {
+            console.error("Error changing AI players:", error);
+            callback({ success: false, error: "Server error" });
+        }
+    };
+}
+
 export function registerGameHandlers(
     socket: Socket,
     io: Server,
@@ -489,8 +526,14 @@ export function registerGameHandlers(
     socket.on("start-game", handleStartGame(socket, io, gameService, playerService));
     socket.on("ready-up", handleReadyUp(socket, io, gameService, playerService));
 
+    const changeBots = (change: (game: Game, data: any) => boolean) =>
+        handleChangeBots(socket, io, gameService, playerService, change);
+    socket.on("add-bot", changeBots((game) => !!game.addBot()));
+    socket.on("remove-bot", changeBots((game, data) => game.removeBot(data?.botId)));
+
     // Game action events
     socket.on("perform-action", handlePerformAction(socket, io, gameService, playerService));
+    socket.on("start-naming-coup", handleStartNamingCoup(socket, io, gameService, playerService));
     socket.on("respond-to-action", handleRespondToAction(socket, io, gameService, playerService));
     socket.on("respond-to-block", handleRespondToBlock(socket, io, gameService, playerService));
     socket.on("choose-card-to-lose", handleChooseCardToLose(socket, io, gameService, playerService));

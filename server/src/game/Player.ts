@@ -6,6 +6,8 @@ export class Player {
     public lastSeenAt: Date;
     public isConnected: boolean;
     public name: string;
+    public face: number;
+    public isBot: boolean = false;
     public cards: Card[];
     public coins: number;
     public isAlive: boolean;
@@ -15,12 +17,13 @@ export class Player {
     /** Player ids are public, so rejoining needs this too. */
     public readonly token: string;
 
-    constructor(id: string, name: string, socketId: string) {
+    constructor(id: string, name: string, socketId: string, face: number = 0) {
         this.id = id;
         this.socketId = socketId;
         this.lastSeenAt = new Date();
         this.isConnected = true;
         this.name = name;
+        this.face = face;
         this.cards = [];
         this.coins = 2; // starting coins
         this.isAlive = true;
@@ -83,6 +86,8 @@ export class Player {
         return {
             id: this.id,
             name: this.name,
+            face: this.face,
+            isBot: this.isBot,
             cardCount: this.cards?.length || 0,
             coins: this.coins,
             isAlive: this.isAlive,

@@ -7,6 +7,7 @@ import CardReveal from "../components/CardReveal";
 import ConfirmDialog from "../components/ConfirmDialog";
 import CopyCode from "../components/CopyCode";
 import DeckPile from "../components/DeckPile";
+import Face from "../components/Face";
 import FeltLettering from "../components/FeltLettering";
 import GameFeed, { type ChatMessage } from "../components/GameFeed";
 import RulesDialog from "../components/RulesDialog";
@@ -232,6 +233,8 @@ export default function GamePage() {
     const onTarget = (targetId: string) => {
         if (pick.action === ActionType.COUP && isWaukegan) {
             setPick({ ...pick, coupTargetId: targetId });
+            // Gives you a fresh 20 seconds to name the card.
+            socket?.emit("start-naming-coup", { targetId });
             return;
         }
         const isDouble = pick.double && pick.action !== ActionType.COUP;
@@ -270,7 +273,7 @@ export default function GamePage() {
     const myIndex = players.findIndex((p) => p.id === myId);
     const opponents = [...players.slice(myIndex + 1), ...players.slice(0, Math.max(myIndex, 0))];
     const compact =
-        tableSize.width < (opponents.length > 1 ? 960 : 640) || tableSize.height < 530 || opponents.length === 0;
+        tableSize.width < (opponents.length > 1 ? 1010 : 640) || tableSize.height < 530 || opponents.length === 0;
     const sideBySide = tableSize.width >= 640 && tableSize.height < 530;
 
     const closeFeed = () => {
@@ -295,6 +298,11 @@ export default function GamePage() {
             isActing={player.id === actingId}
             isTargeted={player.id === targetedId}
             onPick={isPicking && targets.includes(player) ? () => onTarget(player.id) : undefined}
+            onRemove={
+                isHost && player.isBot && phase === GamePhase.WAITING
+                    ? () => send("remove-bot", { botId: player.id })
+                    : undefined
+            }
             onShowMoves={phase === GamePhase.WAITING ? undefined : () => showMovesOf(player.id)}
             showingMoves={movesOf === player.id}
             isCardHidden={(i) => hiddenPlayerCards.has(`${player.id}-${i}`)}
@@ -315,7 +323,10 @@ export default function GamePage() {
                         <CopyCode code={gameData.code} />
                     </div>
                 ) : winnerText ? (
-                    <p className="text-4xl sm:text-6xl leading-none text-center wrap-anywhere">{winnerText}</p>
+                    <>
+                        <Face face={winner!.face} className="w-25 h-25 snug:w-17 snug:h-17 border-2 border-(--text)" />
+                        <p className="text-4xl sm:text-6xl leading-none text-center wrap-anywhere">{winnerText}</p>
+                    </>
                 ) : (
                     !needsMe && (
                         <>
@@ -424,6 +435,7 @@ export default function GamePage() {
                     history={gameData.actionHistory}
                     messages={messages}
                     nameOf={nameOf}
+                    faceOf={(id) => players.find((p) => p.id === id)?.face}
                     notice={
                         needsMe && (
                             <button
@@ -441,7 +453,7 @@ export default function GamePage() {
                 <main ref={setTableEl} className="relative flex-1 min-w-0 p-2 sm:p-3 short:p-1">
                     <div
                         className={`relative w-full h-full table-surface ${
-                            compact ? "rounded-[2rem] overflow-y-auto" : "rounded-[min(16rem,50%)]"
+                            compact ? "rounded-[1.1rem] overflow-y-auto" : "rounded-[min(16rem,50%)]"
                         }`}
                     >
                         {compact ? (
@@ -470,7 +482,10 @@ export default function GamePage() {
                                     radius={Math.min(256, (tableSize.height - 24) / 2) - 10}
                                 />
                                 {opponents.map((p, i) => (
-                                    <div key={p.id} className={`absolute w-44 ${SEATS[opponents.length][i]}`}>
+                                    <div
+                                        key={p.id}
+                                        className={`absolute ${tableSize.width < 1080 ? "w-44" : "w-48"} ${SEATS[opponents.length][i]}`}
+                                    >
                                         {renderSeat(p)}
                                     </div>
                                 ))}

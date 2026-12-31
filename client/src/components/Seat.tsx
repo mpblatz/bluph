@@ -1,8 +1,9 @@
 import type { Ref } from "react";
-import { Coins, WifiOff } from "lucide-react";
+import { Coins, WifiOff, X } from "lucide-react";
 import { motion } from "framer-motion";
 import { GamePhase, type Card, type GameState, type PlayerState } from "../../../server/shared/types";
 import { capitalize, coinText, possessive } from "../lib/describe";
+import Face from "./Face";
 import GameCard from "./GameCard";
 
 type Player = GameState["players"][number];
@@ -16,6 +17,8 @@ interface SeatProps {
     /** On the receiving end of the current claim. */
     isTargeted: boolean;
     onPick?: () => void;
+    /** The host can take an AI player out between games. */
+    onRemove?: () => void;
     /** Filters the feed to this player. Targeting takes the click first. */
     onShowMoves?: () => void;
     showingMoves: boolean;
@@ -33,8 +36,19 @@ function RevealedCard({ card, size }: { card: Card; size: "hand" | "mini" }) {
 }
 
 export default function Seat(props: SeatProps) {
-    const { player, game, isMe, isActing, isTargeted, onPick, onShowMoves, showingMoves, isCardHidden, seatRef } =
-        props;
+    const {
+        player,
+        game,
+        isMe,
+        isActing,
+        isTargeted,
+        onPick,
+        onRemove,
+        onShowMoves,
+        showingMoves,
+        isCardHidden,
+        seatRef,
+    } = props;
     const waiting = game.phase === GamePhase.WAITING;
     const isHost = player.id === game.hostPlayerId;
     const revealed = player.revealedCards ?? [];
@@ -52,9 +66,11 @@ export default function Seat(props: SeatProps) {
           : waiting
             ? isHost
                 ? "Host"
-                : player.isReady
-                  ? "Ready"
-                  : "Not ready"
+                : player.isBot
+                  ? "AI"
+                  : player.isReady
+                    ? "Ready"
+                    : "Not ready"
             : !player.isAlive
               ? "Out"
               : isActing
@@ -76,17 +92,26 @@ export default function Seat(props: SeatProps) {
                 outlineOffset: 2,
             }}
         >
+            {/* Sits on the corner, so names keep most of their room. Between games there are no cards, so it goes inline. */}
+            <Face
+                face={player.face}
+                className={`pointer-events-none border-2 border-(--text) snug:border ${
+                    waiting ? "" : "absolute -top-2.5 -left-2.5 snug:-top-2 snug:-left-2"
+                } ${
+                    isMe ? "w-13 h-13 snug:w-8.5 snug:h-8.5" : "w-9 h-9 snug:w-8.5 snug:h-8.5"
+                } ${player.isAlive && player.isConnected ? "" : "grayscale brightness-50"}`}
+            />
             <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1 text-sm">
+                <div className={`flex items-center gap-1 text-sm ${isMe || waiting ? "" : "pl-5.5 snug:pl-6"}`}>
                     <span
                         className={`truncate ${player.isAlive ? "" : "line-through"}`}
                         style={{ color: showingMoves ? "var(--accent-text)" : undefined }}
                     >
                         {isMe ? "You" : player.name}
                     </span>
-                    {isHost && !waiting && (
+                    {(isHost || player.isBot) && !waiting && (
                         <span className="shrink-0 text-xs" style={{ color: "var(--text-muted)" }}>
-                            Host
+                            {isHost ? "Host" : "AI"}
                         </span>
                     )}
                 </div>
@@ -143,6 +168,16 @@ export default function Seat(props: SeatProps) {
                         <GameCard key={`gap-${i}`} empty size={size} />
                     ))}
                 </div>
+            )}
+            {onRemove && (
+                <button
+                    type="button"
+                    onClick={onRemove}
+                    aria-label={`Remove ${player.name}`}
+                    className="w-11 h-11 -m-1 shrink-0 rounded-xl flex items-center justify-center hover:bg-(--divider)"
+                >
+                    <X size={16} aria-hidden="true" />
+                </button>
             )}
             {!onPick && onShowMoves && (
                 <button

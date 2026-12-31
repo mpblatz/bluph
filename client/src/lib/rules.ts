@@ -67,7 +67,7 @@ export const WAUKEGAN_RULES: Rule[] = [
     },
     {
         name: "Targeted Coup",
-        desc: "When you Coup, choose a specific card type to remove. If the target has it, that card is eliminated. If not, your 7 coins are wasted.",
+        desc: "When you Coup, choose a specific card type to remove. You get a fresh 20 seconds to decide. If the target has it, that card is eliminated. If not, your 7 coins are wasted.",
     },
     {
         name: "Dylan's Gambit",

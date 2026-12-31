@@ -11,6 +11,7 @@ import {
     ResponseType,
     Ruleset,
 } from "../../shared/types.js";
+import { FACES } from "../../shared/faces.js";
 import { createDeck, shuffleDeck } from "../utils/cardUtils.js";
 import { Player } from "./Player.js";
 
@@ -37,6 +38,8 @@ export class Game {
     public chatHistory: { id: string; playerId: string; playerName: string; text: string; timestamp: Date }[];
     public readonly ruleset: Ruleset;
     public turnNumber: number = 0;
+    /** The turn on which naming a card to Coup got its own 20 seconds. */
+    private namingCoupOnTurn: number = -1;
     public timerHandle: ReturnType<typeof setTimeout> | null = null;
     public timerKey: string | null = null;
     private timerKind: GameTimer["kind"] = "turn";
@@ -68,8 +71,43 @@ export class Game {
         if (this.players.length >= this.maxPlayers) return false;
         if (this.phase !== GamePhase.WAITING) return false;
         if (this.players.some((p) => p.id === player.id)) return false;
+        player.face = this.freeFace(player.face);
         this.players.push(player);
         return true;
+    }
+
+    /** Seats a computer player, named after a face nobody at the table has. */
+    public addBot(): Player | null {
+        const taken = this.players.map((p) => p.name.toLowerCase());
+        const free = FACES.map((_, face) => face).filter(
+            (face) =>
+                !this.players.some((p) => p.face === face) && !taken.includes(FACES[face].label.toLowerCase()),
+        );
+        const face = free[Math.floor(Math.random() * free.length)] ?? 0;
+        const bot = new Player(crypto.randomUUID(), FACES[face].label, "", face);
+        bot.isBot = true;
+        bot.isReady = true;
+        return this.addPlayer(bot) ? bot : null;
+    }
+
+    public removeBot(botId: string): boolean {
+        if (this.phase !== GamePhase.WAITING || !this.getPlayerById(botId)?.isBot) return false;
+        return this.removePlayer(botId);
+    }
+
+    /** Nobody but computer players left. */
+    public isDeserted(): boolean {
+        return this.players.every((p) => p.hasLeft || p.isBot);
+    }
+
+    /** The face they asked for, or the next one nobody at the table has. */
+    private freeFace(wanted: number): number {
+        const start = Number.isInteger(wanted) && wanted >= 0 && wanted < FACES.length ? wanted : 0;
+        for (let i = 0; i < FACES.length; i++) {
+            const face = (start + i) % FACES.length;
+            if (!this.players.some((p) => p.face === face)) return face;
+        }
+        return start;
     }
 
     public removePlayer(playerId: string): boolean {
@@ -102,7 +140,7 @@ export class Game {
             player.revealedCards = [];
             player.coins = 2;
             player.isAlive = true;
-            player.isReady = false;
+            player.isReady = player.isBot;
         }
         this.deck = [];
         this.discardPile = [];
@@ -177,7 +215,7 @@ export class Game {
      */
     private getWait(): { key: string; kind: GameTimer["kind"] } | null {
         // Nobody is here to play: pause until someone comes back.
-        if (!this.players.some((p) => p.isConnected && !p.hasLeft)) return null;
+        if (!this.players.some((p) => p.isConnected && !p.hasLeft && !p.isBot)) return null;
         if (this.phase === GamePhase.WAITING || this.phase === GamePhase.ENDED) return null;
         if (this.playersWhoMustLoseCard.size > 0) {
             const ids = Array.from(this.playersWhoMustLoseCard).join();
@@ -187,7 +225,29 @@ export class Game {
         const pa = this.pendingAction;
         if (pa?.exchangeOptions) return { key: `exchange:${pa.action.id}`, kind: "exchange" };
         if (pa) return { key: `${pa.block ? "block" : "action"}:${pa.action.id}`, kind: "respond" };
-        return { key: `turn:${this.turnNumber}`, kind: "turn" };
+        const naming = this.namingCoupOnTurn === this.turnNumber;
+        return { key: `${naming ? "name-coup" : "turn"}:${this.turnNumber}`, kind: "turn" };
+    }
+
+    /** Waukegan: picking a target restarts the clock so there's time to name a card. Once per turn, so it can't stall. */
+    public startNamingCoup(playerId: string, targetId: string): { success: boolean; error?: string } {
+        const player = this.getCurrentPlayer();
+        const target = this.getPlayerById(targetId);
+        if (
+            this.ruleset !== Ruleset.WAUKEGAN ||
+            this.phase !== GamePhase.PLAYING ||
+            this.pendingAction ||
+            this.playersWhoMustLoseCard.size > 0 ||
+            player?.id !== playerId ||
+            !player.canAfford(7) ||
+            !target?.isAlive ||
+            targetId === playerId
+        ) {
+            return { success: false, error: "You can't Coup right now." };
+        }
+        this.namingCoupOnTurn = this.turnNumber;
+        this.updateActivity();
+        return { success: true };
     }
 
     /** Starts a timer for the current wait, or leaves the running one alone if the wait hasn't changed. */
@@ -300,7 +360,8 @@ export class Game {
         if (!player || player.hasLeft) return;
         if (this.phase === GamePhase.WAITING) {
             this.removePlayer(playerId);
-            if (this.hostPlayerId === playerId && this.players[0]) this.hostPlayerId = this.players[0].id;
+            const nextHost = this.players.find((p) => !p.isBot);
+            if (this.hostPlayerId === playerId && nextHost) this.hostPlayerId = nextHost.id;
             return;
         }
         player.hasLeft = true;
@@ -880,6 +941,23 @@ export class Game {
         }
 
         return { success: false, error: "Invalid response", event: "waiting" };
+    }
+
+    /** An answer to a claim, plus what follows once everyone has allowed it. */
+    public answerClaim(...answer: Parameters<Game["respondToAction"]>): ReturnType<Game["respondToAction"]> {
+        const result = this.respondToAction(...answer);
+        if (result.success && result.event === "action_resolved") this.finalizePendingResolution();
+        return result;
+    }
+
+    /** An answer to a block, plus what follows if that settles it. */
+    public answerBlock(...answer: Parameters<Game["respondToBlock"]>): ReturnType<Game["respondToBlock"]> {
+        const result = this.respondToBlock(...answer);
+        if (!result.success) return result;
+        // With no card left to choose (Dylan's Gambit knocks them out at once), there's nothing to wait for.
+        const nothingOwed = result.event === "challenge_resolved" && !result.needsCardLoss?.length;
+        if (result.event === "block_stands" || nothingOwed) this.finalizePendingResolution();
+        return result;
     }
 
     public loseCard(

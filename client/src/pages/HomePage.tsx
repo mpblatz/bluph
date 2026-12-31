@@ -51,7 +51,7 @@ export default function HomePage() {
                         className="underline underline-offset-2"
                         style={{ color: "var(--text)" }}
                     >
-                        mpblatz
+                        Marshall
                     </a>
                     .
                 </motion.footer>

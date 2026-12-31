@@ -110,6 +110,10 @@ export interface BlockAction {
 export interface PlayerState {
     id: string;
     name: string;
+    /** Played by the computer. */
+    isBot: boolean;
+    /** Which face they picked, from 0. No two players in a game share one. */
+    face: number;
     cards: Card[];
     coins: number;
     isAlive: boolean;

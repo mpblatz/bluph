@@ -179,17 +179,22 @@ export default function ActionPanel(props: ActionPanelProps) {
             return {
                 prompt:
                     guests.length === 0
-                        ? "You need at least one more player."
+                        ? "You need at least one more player. A friend or an AI will do."
                         : notReady.length > 0
                           ? `Waiting for ${new Intl.ListFormat("en").format(notReady)} to ready up.`
                           : "Everyone's ready.",
                 choices: (
-                    <Choice
-                        label="Start Game"
-                        primary
-                        disabled={guests.length === 0 || notReady.length > 0}
-                        onClick={() => send("start-game", { gameCode: game.code })}
-                    />
+                    <>
+                        <Choice
+                            label="Start Game"
+                            primary
+                            disabled={guests.length === 0 || notReady.length > 0}
+                            onClick={() => send("start-game", { gameCode: game.code })}
+                        />
+                        {game.players.length < game.maxPlayers && (
+                            <Choice label="Add an AI" onClick={() => send("add-bot", {})} />
+                        )}
+                    </>
                 ),
             };
         }
@@ -504,7 +509,7 @@ export default function ActionPanel(props: ActionPanelProps) {
                         )}
                         <Choice
                             label="Coup"
-                            detail={coins < 7 ? "Needs 7 coins" : isWaukegan ? "-7, name a card" : "-7 coins"}
+                            detail={coins < 7 ? "Needs 7 coins" : isWaukegan ? "-7, name it" : "-7 coins"}
                             disabled={coins < 7}
                             shortcut="3"
                             onClick={() => aim(ActionType.COUP)}

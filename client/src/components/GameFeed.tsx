@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { type GameAction } from "../../../server/shared/types";
 import { capitalize, describe, isMoveOf, possessive, type NameOf } from "../lib/describe";
+import Face from "./Face";
 import { ROLE_STYLES } from "../lib/roles";
 
 export interface ChatMessage {
@@ -27,6 +28,7 @@ interface GameFeedProps {
     history: GameAction[];
     messages: ChatMessage[];
     nameOf: NameOf;
+    faceOf: (playerId: string) => number | undefined;
     /** Show only this player's moves. */
     playerId: string | null;
     onShowEveryone: () => void;
@@ -38,7 +40,7 @@ interface GameFeedProps {
 const formatTime = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export default function GameFeed(props: GameFeedProps) {
-    const { open, onClose, history, messages, nameOf, playerId, onShowEveryone, notice, onSend } = props;
+    const { open, onClose, history, messages, nameOf, faceOf, playerId, onShowEveryone, notice, onSend } = props;
     const [text, setText] = useState("");
     const [view, setView] = useState<View>(
         () => VIEWS.find((v) => v.id === localStorage.getItem(VIEW_KEY))?.id ?? "moves",
@@ -85,6 +87,7 @@ export default function GameFeed(props: GameFeedProps) {
             return {
                 id: a.id,
                 ts: new Date(a.timestamp).getTime(),
+                face: undefined,
                 dot: (card && ROLE_STYLES[card]?.dot) ?? "bg-gray-400",
                 body: describe(a, nameOf),
             };
@@ -92,6 +95,7 @@ export default function GameFeed(props: GameFeedProps) {
         ...(view === "moves" ? [] : messages).map((m) => ({
             id: m.id,
             ts: new Date(m.timestamp).getTime(),
+            face: faceOf(m.playerId),
             dot: null,
             body: (
                 <>
@@ -192,6 +196,7 @@ export default function GameFeed(props: GameFeedProps) {
                         {item.dot && (
                             <span aria-hidden="true" className={`w-2 h-2 rounded-full shrink-0 ${item.dot}`} />
                         )}
+                        {item.face !== undefined && <Face face={item.face} className="w-8 h-8 self-start" />}
                         <span className="flex-1 min-w-0 wrap-anywhere">{item.body}</span>
                         <time className="text-xs shrink-0 tabular-nums" style={{ color: "var(--text-muted)" }}>
                             {formatTime(item.ts)}

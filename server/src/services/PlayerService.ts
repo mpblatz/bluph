@@ -5,9 +5,9 @@ export class PlayerService {
     private socketToPlayer = new Map<string, string>(); // socketId -> playerId
     private playerToGame = new Map<string, string>(); // playerId -> gameCode
 
-    public createPlayer(name: string, socketId: string): Player {
+    public createPlayer(name: string, socketId: string, face?: number): Player {
         const playerId = crypto.randomUUID();
-        const player = new Player(playerId, name, socketId);
+        const player = new Player(playerId, name, socketId, face);
         this.players.set(playerId, player);
         this.socketToPlayer.set(socketId, playerId);
         return player;
