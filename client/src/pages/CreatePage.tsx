@@ -120,7 +120,7 @@ export default function CreatePage() {
                         className="field"
                     />
                 </label>
-                <ModePicker value={ruleset} onChange={setRuleset} />
+                <ModePicker legend="Pick your style" value={ruleset} onChange={setRuleset} />
                 {error && (
                     <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
                         {error}

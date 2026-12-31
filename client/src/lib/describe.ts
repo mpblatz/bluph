@@ -4,7 +4,7 @@ import { ActionType, type CardType, type GameAction } from "../../../server/shar
 export type NameOf = (id?: string) => string;
 
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const possessive = (name: string) => (name === "you" ? "your" : `${name}'s`);
+export const possessive = (name: string) => (name === "you" ? "your" : `${name}'s`);
 
 export function coinText(coins: number) {
     return `${coins} ${coins === 1 ? "coin" : "coins"}`;
@@ -28,6 +28,21 @@ export function effectOf(action: GameAction, nameOf: NameOf): string {
             return "swap cards with the deck";
         default:
             return "take 2 coins";
+    }
+}
+
+/** Part of a player's own story: what they did, and whether they were telling the truth when challenged. */
+export function isMoveOf(action: GameAction, playerId: string): boolean {
+    switch (action.type) {
+        case ActionType.DECK_RESHUFFLED:
+            return false;
+        case ActionType.CHALLENGE_SUCCESS:
+        case ActionType.CHALLENGE_FAIL:
+        case ActionType.BLOCK_CHALLENGE_SUCCESS:
+        case ActionType.BLOCK_CHALLENGE_FAIL:
+            return action.playerId === playerId || action.targetId === playerId;
+        default:
+            return action.playerId === playerId;
     }
 }
 

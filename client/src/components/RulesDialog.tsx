@@ -1,18 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { modeOf } from "../lib/modes";
 import { ROLE_STYLES } from "../lib/roles";
-import { DISCARD_DESC, HOW_TO_PLAY, STANDARD_ACTIONS, WAUKEGAN_RULES, WAUKEGAN_SUMMARY, type Rule } from "../lib/rules";
-
-const TABS = [
-    { id: "standard", label: "Standard", activeStyle: { background: "var(--accent)", color: "var(--on-accent)" } },
-    {
-        id: "waukegan",
-        label: "Waukegan (house rules)",
-        activeStyle: { background: "var(--waukegan)", color: "#fff" },
-    },
-] as const;
-
-type TabId = (typeof TABS)[number]["id"];
+import { DISCARD_DESC, HOW_TO_PLAY, STANDARD_ACTIONS, WAUKEGAN_RULES, type Rule } from "../lib/rules";
+import ModePicker from "./ModePicker";
 
 function RuleRow({ name, role, desc }: Rule) {
     // "Double Duke" already names its role; "Tax" needs it spelled out.
@@ -45,15 +36,14 @@ interface RulesDialogProps {
     open: boolean;
     onClose: () => void;
     /** Which rule set to show first. */
-    initialTab?: TabId;
+    initialMode?: string;
     /** Stays visible in the header, e.g. the turn timer. */
     status?: ReactNode;
 }
 
-export default function RulesDialog({ open, onClose, initialTab = "standard", status }: RulesDialogProps) {
+export default function RulesDialog({ open, onClose, initialMode = "standard", status }: RulesDialogProps) {
     const dialogRef = useRef<HTMLDialogElement>(null);
-    const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
-    const [tab, setTab] = useState<TabId>(initialTab);
+    const [mode, setMode] = useState(initialMode);
 
     // The native dialog supplies Escape, the focus trap and focus return.
     useEffect(() => {
@@ -62,17 +52,6 @@ export default function RulesDialog({ open, onClose, initialTab = "standard", st
         if (open && !dialog.open) dialog.showModal();
         if (!open && dialog.open) dialog.close();
     }, [open]);
-
-    const handleTabKey = (e: KeyboardEvent) => {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
-        e.preventDefault();
-        const current = TABS.findIndex((t) => t.id === tab);
-        const step = e.key === "ArrowRight" ? 1 : -1;
-        const next =
-            e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : (current + step + TABS.length) % TABS.length;
-        setTab(TABS[next].id);
-        tabRefs.current[TABS[next].id]?.focus();
-    };
 
     return (
         <dialog
@@ -125,37 +104,16 @@ export default function RulesDialog({ open, onClose, initialTab = "standard", st
                         {DISCARD_DESC}
                     </p>
 
-                    <div role="tablist" aria-label="Rule sets" className="flex flex-wrap gap-2 mt-6">
-                        {TABS.map((t) => (
-                            <button
-                                key={t.id}
-                                ref={(el) => {
-                                    tabRefs.current[t.id] = el;
-                                }}
-                                type="button"
-                                role="tab"
-                                id={`rules-tab-${t.id}`}
-                                aria-selected={tab === t.id}
-                                aria-controls="rules-panel"
-                                tabIndex={tab === t.id ? 0 : -1}
-                                onClick={() => setTab(t.id)}
-                                onKeyDown={handleTabKey}
-                                className="px-4 min-h-11 rounded-lg text-sm transition-colors"
-                                style={
-                                    tab === t.id
-                                        ? t.activeStyle
-                                        : { background: "var(--divider)", color: "var(--text-muted)" }
-                                }
-                            >
-                                {t.label}
-                            </button>
-                        ))}
+                    <div className="mt-6">
+                        <ModePicker legend="See the rules for" value={mode} onChange={setMode} />
                     </div>
 
-                    <div id="rules-panel" role="tabpanel" aria-labelledby={`rules-tab-${tab}`} className="mt-4">
-                        {tab === "waukegan" && <p className="mb-4 text-sm leading-relaxed">{WAUKEGAN_SUMMARY}</p>}
+                    <div className="mt-5">
+                        <h3 aria-live="polite" className="sr-only">
+                            {modeOf(mode).label} rules
+                        </h3>
                         <dl className="flex flex-col gap-3">
-                            {(tab === "standard" ? STANDARD_ACTIONS : WAUKEGAN_RULES).map((rule) => (
+                            {(mode === "standard" ? STANDARD_ACTIONS : WAUKEGAN_RULES).map((rule) => (
                                 <RuleRow key={rule.name} {...rule} />
                             ))}
                         </dl>

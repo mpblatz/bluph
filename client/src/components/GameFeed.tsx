@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { type GameAction } from "../../../server/shared/types";
-import { describe, type NameOf } from "../lib/describe";
+import { capitalize, describe, isMoveOf, possessive, type NameOf } from "../lib/describe";
 import { ROLE_STYLES } from "../lib/roles";
 
 export interface ChatMessage {
@@ -27,6 +27,9 @@ interface GameFeedProps {
     history: GameAction[];
     messages: ChatMessage[];
     nameOf: NameOf;
+    /** Show only this player's moves. */
+    playerId: string | null;
+    onShowEveryone: () => void;
     /** Shown on phones, where the feed covers the choices. */
     notice?: ReactNode;
     onSend: (text: string, onSent: () => void) => void;
@@ -34,7 +37,8 @@ interface GameFeedProps {
 
 const formatTime = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
-export default function GameFeed({ open, onClose, history, messages, nameOf, notice, onSend }: GameFeedProps) {
+export default function GameFeed(props: GameFeedProps) {
+    const { open, onClose, history, messages, nameOf, playerId, onShowEveryone, notice, onSend } = props;
     const [text, setText] = useState("");
     const [view, setView] = useState<View>(
         () => VIEWS.find((v) => v.id === localStorage.getItem(VIEW_KEY))?.id ?? "moves",
@@ -45,8 +49,8 @@ export default function GameFeed({ open, onClose, history, messages, nameOf, not
     const atBottom = useRef(true);
 
     const show = (next: View) => {
-        setReadCount(messages.length);
         setView(next);
+        onShowEveryone();
         localStorage.setItem(VIEW_KEY, next);
     };
 
@@ -59,19 +63,24 @@ export default function GameFeed({ open, onClose, history, messages, nameOf, not
     useEffect(() => {
         const list = listRef.current;
         if (open && list) list.scrollTop = list.scrollHeight;
-    }, [open, view]);
+    }, [open, view, playerId]);
 
     // Phones open this from the chat button, so go straight to a waiting message.
     useEffect(() => {
-        if (open && unread > 0) setView("chat");
+        if (open && unread > 0 && !playerId) setView("chat");
     }, [open]);
+
+    useEffect(() => {
+        if (playerId) setView("moves");
+    }, [playerId]);
 
     useEffect(() => {
         if (view !== "moves") setReadCount(messages.length);
     }, [view, messages.length]);
 
+    const moves = playerId ? history.filter((a) => isMoveOf(a, playerId)) : history;
     const items = [
-        ...(view === "chat" ? [] : history).map((a) => {
+        ...(view === "chat" ? [] : moves).map((a) => {
             const card = (a.cardRevealed ?? a.cardClaimed ?? a.coupTargetCard) as keyof typeof ROLE_STYLES | undefined;
             return {
                 id: a.id,
@@ -139,6 +148,30 @@ export default function GameFeed({ open, onClose, history, messages, nameOf, not
                 </button>
             </div>
             {notice}
+            {view === "moves" && (
+                <div
+                    className="pl-4 pr-1.5 min-h-11 flex items-center justify-between gap-2 text-[13px] leading-snug"
+                    style={{ color: "var(--text-muted)" }}
+                >
+                    {playerId ? (
+                        <>
+                            <h3 className="min-w-0 truncate" style={{ color: "var(--accent-text)" }}>
+                                {capitalize(possessive(nameOf(playerId)))} moves
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={onShowEveryone}
+                                className="shrink-0 min-h-11 px-2.5 rounded-lg underline underline-offset-4 hover:bg-(--divider)"
+                                style={{ color: "var(--text)" }}
+                            >
+                                Show all
+                            </button>
+                        </>
+                    ) : (
+                        <p>Pick a player at the table to see just their moves.</p>
+                    )}
+                </div>
+            )}
             <ul
                 ref={listRef}
                 tabIndex={0}
@@ -150,7 +183,9 @@ export default function GameFeed({ open, onClose, history, messages, nameOf, not
                 className="flex-1 min-h-0 overflow-y-auto px-4 py-2 flex flex-col gap-2.5 text-[13px] leading-snug"
             >
                 {items.length === 0 && (
-                    <li style={{ color: "var(--text-muted)" }}>{VIEWS.find((v) => v.id === view)!.empty}</li>
+                    <li style={{ color: "var(--text-muted)" }}>
+                        {playerId && view === "moves" ? "Nothing yet." : VIEWS.find((v) => v.id === view)!.empty}
+                    </li>
                 )}
                 {items.map((item) => (
                     <li key={item.id} className="flex items-baseline gap-2">

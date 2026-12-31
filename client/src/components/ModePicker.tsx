@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { CardType } from "../../../server/shared/types";
 import { MODES } from "../lib/modes";
@@ -6,26 +7,28 @@ import GameCard from "./GameCard";
 interface ModePickerProps {
     value: string;
     onChange: (mode: string) => void;
+    legend: string;
 }
 
 /** Pick a mode by turning its cards over. */
-export default function ModePicker({ value, onChange }: ModePickerProps) {
+export default function ModePicker({ value, onChange, legend }: ModePickerProps) {
+    const name = useId();
     const still = useReducedMotion();
     return (
         <fieldset>
-            <legend className="text-sm">Pick your style</legend>
+            <legend className="text-sm">{legend}</legend>
             <div className="grid grid-cols-2">
                 {MODES.map((mode) => {
                     const picked = value === mode.id;
                     return (
                         <label
                             key={mode.id}
-                            className="group flex flex-col items-center gap-2 pt-5 snug:pt-3 pb-1 snug:pb-0 rounded-xl cursor-pointer has-focus-visible:outline-2 -outline-offset-2"
+                            className="group relative flex flex-col items-center gap-2 pt-5 snug:pt-3 pb-1 snug:pb-0 rounded-xl cursor-pointer has-focus-visible:outline-2 -outline-offset-2"
                             style={{ color: picked ? "var(--text)" : "var(--text-muted)" }}
                         >
                             <input
                                 type="radio"
-                                name="ruleset"
+                                name={name}
                                 value={mode.id}
                                 checked={picked}
                                 onChange={() => onChange(mode.id)}

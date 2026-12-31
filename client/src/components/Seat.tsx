@@ -2,7 +2,7 @@ import type { Ref } from "react";
 import { Coins, WifiOff } from "lucide-react";
 import { motion } from "framer-motion";
 import { GamePhase, type Card, type GameState, type PlayerState } from "../../../server/shared/types";
-import { capitalize, coinText } from "../lib/describe";
+import { capitalize, coinText, possessive } from "../lib/describe";
 import GameCard from "./GameCard";
 
 type Player = GameState["players"][number];
@@ -16,6 +16,9 @@ interface SeatProps {
     /** On the receiving end of the current claim. */
     isTargeted: boolean;
     onPick?: () => void;
+    /** Filters the feed to this player. Targeting takes the click first. */
+    onShowMoves?: () => void;
+    showingMoves: boolean;
     isCardHidden: (index: number) => boolean;
     seatRef: Ref<HTMLDivElement>;
 }
@@ -30,7 +33,8 @@ function RevealedCard({ card, size }: { card: Card; size: "hand" | "mini" }) {
 }
 
 export default function Seat(props: SeatProps) {
-    const { player, game, isMe, isActing, isTargeted, onPick, isCardHidden, seatRef } = props;
+    const { player, game, isMe, isActing, isTargeted, onPick, onShowMoves, showingMoves, isCardHidden, seatRef } =
+        props;
     const waiting = game.phase === GamePhase.WAITING;
     const isHost = player.id === game.hostPlayerId;
     const revealed = player.revealedCards ?? [];
@@ -74,7 +78,10 @@ export default function Seat(props: SeatProps) {
         >
             <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1 text-sm">
-                    <span className={`truncate ${player.isAlive ? "" : "line-through"}`}>
+                    <span
+                        className={`truncate ${player.isAlive ? "" : "line-through"}`}
+                        style={{ color: showingMoves ? "var(--accent-text)" : undefined }}
+                    >
                         {isMe ? "You" : player.name}
                     </span>
                     {isHost && !waiting && (
@@ -136,6 +143,15 @@ export default function Seat(props: SeatProps) {
                         <GameCard key={`gap-${i}`} empty size={size} />
                     ))}
                 </div>
+            )}
+            {!onPick && onShowMoves && (
+                <button
+                    type="button"
+                    onClick={onShowMoves}
+                    aria-pressed={showingMoves}
+                    aria-label={`Show only ${isMe ? "your" : possessive(player.name)} moves`}
+                    className="absolute inset-0 rounded-2xl hover:bg-(--divider) cursor-pointer"
+                />
             )}
             {onPick && (
                 <button

@@ -57,6 +57,7 @@ export default function GamePage() {
     const [offline, setOffline] = useState(false);
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [showFeed, setShowFeed] = useState(false);
+    const [movesOf, setMovesOf] = useState<string | null>(null);
     const [unread, setUnread] = useState(false);
     const [showRules, setShowRules] = useState(false);
     const [confirmingExit, setConfirmingExit] = useState(false);
@@ -272,6 +273,20 @@ export default function GamePage() {
         tableSize.width < (opponents.length > 1 ? 960 : 640) || tableSize.height < 530 || opponents.length === 0;
     const sideBySide = tableSize.width >= 640 && tableSize.height < 530;
 
+    const closeFeed = () => {
+        feedOpenRef.current = false;
+        setShowFeed(false);
+        setMovesOf(null);
+    };
+    const showMovesOf = (playerId: string) => {
+        setMovesOf(movesOf === playerId ? null : playerId);
+        // On phones the feed is a sheet that has to be opened.
+        if (!document.getElementById("feed")?.checkVisibility()) {
+            feedOpenRef.current = true;
+            setShowFeed(true);
+        }
+    };
+
     const renderSeat = (player: GameState["players"][number]) => (
         <Seat
             player={player}
@@ -280,6 +295,8 @@ export default function GamePage() {
             isActing={player.id === actingId}
             isTargeted={player.id === targetedId}
             onPick={isPicking && targets.includes(player) ? () => onTarget(player.id) : undefined}
+            onShowMoves={phase === GamePhase.WAITING ? undefined : () => showMovesOf(player.id)}
+            showingMoves={movesOf === player.id}
             isCardHidden={(i) => hiddenPlayerCards.has(`${player.id}-${i}`)}
             seatRef={(el) => {
                 if (el) seatRefs.current.set(player.id, el);
@@ -352,8 +369,11 @@ export default function GamePage() {
                 <button
                     type="button"
                     onClick={() => {
-                        feedOpenRef.current = !showFeed;
-                        setShowFeed(!showFeed);
+                        if (showFeed) closeFeed();
+                        else {
+                            feedOpenRef.current = true;
+                            setShowFeed(true);
+                        }
                         setUnread(false);
                     }}
                     aria-expanded={showFeed}
@@ -398,10 +418,9 @@ export default function GamePage() {
             <div className="flex-1 min-h-0 flex relative">
                 <GameFeed
                     open={showFeed}
-                    onClose={() => {
-                        feedOpenRef.current = false;
-                        setShowFeed(false);
-                    }}
+                    onClose={closeFeed}
+                    playerId={players.some((p) => p.id === movesOf) ? movesOf : null}
+                    onShowEveryone={() => setMovesOf(null)}
                     history={gameData.actionHistory}
                     messages={messages}
                     nameOf={nameOf}
@@ -409,10 +428,7 @@ export default function GamePage() {
                         needsMe && (
                             <button
                                 type="button"
-                                onClick={() => {
-                                    feedOpenRef.current = false;
-                                    setShowFeed(false);
-                                }}
+                                onClick={closeFeed}
                                 className="wide:hidden mx-2 mb-1 px-4 min-h-13 rounded-xl border-2 border-(--brass) flex items-center justify-between gap-3"
                             >
                                 {isMyTurn ? "Your turn: back to the table" : "Your answer is needed"}
@@ -494,7 +510,7 @@ export default function GamePage() {
             <RulesDialog
                 open={showRules}
                 onClose={() => setShowRules(false)}
-                initialTab={isWaukegan ? "waukegan" : "standard"}
+                initialMode={gameData.ruleset}
                 status={
                     gameData.timer && (
                         <TimerPill
