@@ -6,18 +6,18 @@ import TableLayout from "./TableLayout";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
-/** Wordmark, a hand of face-down cards, and the panel they're tucked behind. */
+/** Wordmark, a hand of face-down cards (if any), and the panel they're tucked behind. */
 export default function SetupPanel({ cards, children }: { cards: number; children: ReactNode }) {
     // Six cards have to fit behind the panel, so a bigger hand sits tighter.
     const spread = cards > 4 ? 38 : 56;
     return (
         <TableLayout>
-            <div className="flex-1 w-full max-w-sm flex flex-col items-center justify-center py-6">
+            <div className="flex-1 w-full max-w-sm flex flex-col items-center justify-center py-6 snug:py-1">
                 <Link to="/" aria-label="bluph home" className="text-6xl leading-none tracking-tight px-2 rounded-lg">
                     bluph
                 </Link>
 
-                <div className="mt-6 h-20 grid justify-items-center" aria-hidden="true">
+                <div className={`mt-6 grid justify-items-center ${cards > 0 ? "h-20" : ""}`} aria-hidden="true">
                     <AnimatePresence>
                         {Array.from({ length: cards }, (_, i) => {
                             const fromCenter = i - (cards - 1) / 2;
@@ -42,10 +42,7 @@ export default function SetupPanel({ cards, children }: { cards: number; childre
                     </AnimatePresence>
                 </div>
 
-                <div
-                    className="relative z-10 w-full rounded-2xl p-5 flex flex-col gap-4 shadow-xl"
-                    style={{ background: "var(--card-bg)" }}
-                >
+                <div className="panel relative z-10 w-full rounded-2xl p-5 flex flex-col gap-4 shadow-xl">
                     {children}
                 </div>
             </div>

@@ -6,12 +6,20 @@ import {
     GamePhase,
     GamePlayerView,
     GameState,
+    GameTimer,
     PendingAction,
     ResponseType,
     Ruleset,
 } from "../../shared/types.js";
 import { createDeck, shuffleDeck } from "../utils/cardUtils.js";
 import { Player } from "./Player.js";
+
+const TIMER_MS: Record<GameTimer["kind"], number> = {
+    turn: 20000,
+    respond: 10000,
+    exchange: 20000,
+    lose: 15000,
+};
 
 export class Game {
     public readonly code: string;
@@ -28,9 +36,12 @@ export class Game {
     public playersWhoMustLoseCard: Set<string>;
     public chatHistory: { id: string; playerId: string; playerName: string; text: string; timestamp: Date }[];
     public readonly ruleset: Ruleset;
-    public turnStartedAt: number = 0;
-    public turnTimerHandle: ReturnType<typeof setTimeout> | null = null;
-    public challengeTimerHandle: ReturnType<typeof setTimeout> | null = null;
+    public turnNumber: number = 0;
+    public timerHandle: ReturnType<typeof setTimeout> | null = null;
+    public timerKey: string | null = null;
+    private timerKind: GameTimer["kind"] = "turn";
+    private timerEndsAt: number = 0;
+    /** Cards nobody can play: lost ones and the ones handed back in an exchange. Shuffled into the deck when it runs low. */
     public discardPile: Card[];
     private pendingResolution: "action_success" | "action_fail" | "next_turn";
 
@@ -85,8 +96,10 @@ export class Game {
     }
 
     public resetGame(): void {
+        this.players = this.players.filter((p) => !p.hasLeft);
         for (const player of this.players) {
             player.cards = [];
+            player.revealedCards = [];
             player.coins = 2;
             player.isAlive = true;
             player.isReady = false;
@@ -99,9 +112,7 @@ export class Game {
         this.pendingResolution = "next_turn";
         this.currentPlayerIndex = 0;
         this.phase = GamePhase.WAITING;
-        this.turnStartedAt = 0;
-        if (this.turnTimerHandle) { clearTimeout(this.turnTimerHandle); this.turnTimerHandle = null; }
-        if (this.challengeTimerHandle) { clearTimeout(this.challengeTimerHandle); this.challengeTimerHandle = null; }
+        this.clearTimer();
         this.updateActivity();
     }
 
@@ -117,30 +128,240 @@ export class Game {
         }
         this.phase = GamePhase.PLAYING;
         this.currentPlayerIndex = 0;
-        this.turnStartedAt = Date.now();
+        this.turnNumber++;
         return true;
     }
 
-    public getGameState(_forPlayerId?: string): GameState {
-        const players: GamePlayerView[] = this.players.map((p) => p.getPrivateState());
+    /** The game as one player may see it: their own cards, and only counts for everything else hidden. */
+    public getGameState(forPlayerId: string): GameState {
+        const players: GamePlayerView[] = this.players.map((p) =>
+            p.id === forPlayerId ? p.getPrivateState() : p.getPublicState(),
+        );
+        let pendingAction = this.pendingAction;
+        if (pendingAction?.exchangeOptions) {
+            const { exchangeOptions, ...visible } = pendingAction;
+            pendingAction = {
+                ...visible,
+                exchangeCount: exchangeOptions.length,
+                ...(pendingAction.action.playerId === forPlayerId && { exchangeOptions }),
+            };
+        }
         return {
             code: this.code,
             phase: this.phase,
             players,
             currentPlayerIndex: this.currentPlayerIndex,
             currentPlayer: this.getCurrentPlayer()?.getPublicState(),
-            pendingAction: this.pendingAction,
-            deck: this.deck,
-            winner: this.getWinner()?.getPublicState(),
+            pendingAction,
+            deckCount: this.deck.length,
+            discardCount: this.discardPile.length,
+            winner: this.phase === GamePhase.ENDED ? this.getWinner()?.getPublicState() : undefined,
             actionHistory: this.actionHistory,
             createdAt: this.createdAt,
             maxPlayers: this.maxPlayers,
             hostPlayerId: this.hostPlayerId,
             playersWhoMustLoseCard: Array.from(this.playersWhoMustLoseCard),
             ruleset: this.ruleset,
-            turnStartedAt: this.turnStartedAt,
-            discardPileCount: this.discardPile.length,
+            turnNumber: this.turnNumber,
+            timer: this.timerKey
+                ? { kind: this.timerKind, remainingMs: Math.max(0, this.timerEndsAt - Date.now()) }
+                : null,
         };
+    }
+
+    // --- Timing ---
+
+    /**
+     * What the game is waiting for right now. Every state that needs a player has a limit,
+     * so nobody can stall the table. The key changes whenever the wait is a new one.
+     */
+    private getWait(): { key: string; kind: GameTimer["kind"] } | null {
+        // Nobody is here to play: pause until someone comes back.
+        if (!this.players.some((p) => p.isConnected && !p.hasLeft)) return null;
+        if (this.phase === GamePhase.WAITING || this.phase === GamePhase.ENDED) return null;
+        if (this.playersWhoMustLoseCard.size > 0) {
+            const ids = Array.from(this.playersWhoMustLoseCard).join();
+            const lostSoFar = this.actionHistory.filter((a) => a.type === ActionType.CARD_LOST).length;
+            return { key: `lose:${ids}:${lostSoFar}`, kind: "lose" };
+        }
+        const pa = this.pendingAction;
+        if (pa?.exchangeOptions) return { key: `exchange:${pa.action.id}`, kind: "exchange" };
+        if (pa) return { key: `${pa.block ? "block" : "action"}:${pa.action.id}`, kind: "respond" };
+        return { key: `turn:${this.turnNumber}`, kind: "turn" };
+    }
+
+    /** Starts a timer for the current wait, or leaves the running one alone if the wait hasn't changed. */
+    public syncTimer(onTimeout: () => void): void {
+        const wait = this.getWait();
+        if (!wait) {
+            this.clearTimer();
+            return;
+        }
+        if (wait.key === this.timerKey) return;
+        this.clearTimer();
+        const ms = TIMER_MS[wait.kind];
+        this.timerKey = wait.key;
+        this.timerKind = wait.kind;
+        this.timerEndsAt = Date.now() + ms;
+        this.timerHandle = setTimeout(() => {
+            this.clearTimer();
+            this.resolveTimeout();
+            onTimeout();
+        }, ms);
+    }
+
+    public clearTimer(): void {
+        if (this.timerHandle) clearTimeout(this.timerHandle);
+        this.timerHandle = null;
+        this.timerKey = null;
+    }
+
+    /** Makes the default choice for whoever ran out of time. */
+    private resolveTimeout(): void {
+        if (this.phase === GamePhase.WAITING || this.phase === GamePhase.ENDED) return;
+        if (this.playersWhoMustLoseCard.size > 0) {
+            for (const id of Array.from(this.playersWhoMustLoseCard)) {
+                const cards = this.getPlayerById(id)?.cards ?? [];
+                const card = cards[Math.floor(Math.random() * cards.length)];
+                if (card) this.loseCard(id, card.id, true);
+            }
+            return;
+        }
+        const pa = this.pendingAction;
+        if (pa?.exchangeOptions) {
+            const actor = this.getPlayerById(pa.action.playerId);
+            if (actor) this.performExchange(actor.id, actor.cards.map((c) => c.id));
+            return;
+        }
+        if (pa?.block) {
+            this.resolveStandingBlock();
+            this.finalizePendingResolution();
+            return;
+        }
+        if (pa) {
+            this.pendingResolution = "action_success";
+            this.finalizePendingResolution();
+            return;
+        }
+        const player = this.getCurrentPlayer();
+        if (!player) return;
+        if (this.declareAction(player.id, ActionType.INCOME).success) {
+            this.actionHistory[this.actionHistory.length - 1].timedOut = true;
+        } else {
+            this.log({ type: ActionType.TURN_SKIPPED, playerId: player.id });
+            this.nextTurn();
+        }
+    }
+
+    private log(entry: Omit<GameAction, "id" | "timestamp">): void {
+        this.actionHistory.push({ id: crypto.randomUUID(), timestamp: new Date(), ...entry });
+    }
+
+    /** Shuffles the discard pile into the deck if the deck can't cover the next draw. */
+    private refillDeck(needed: number, drawerId: string): void {
+        if (this.deck.length >= needed || this.discardPile.length === 0) return;
+        this.deck = shuffleDeck([...this.deck, ...this.discardPile]);
+        this.discardPile = [];
+        // Those cards are back in play, so seats can't keep showing them as gone.
+        for (const p of this.players) p.revealedCards = [];
+        this.log({ type: ActionType.DECK_RESHUFFLED, playerId: drawerId });
+    }
+
+    /** A proven claim: the shown cards go back into the deck and the player draws replacements. */
+    private swapProvenCards(player: Player, cards: Card[]): void {
+        this.refillDeck(cards.length, player.id);
+        for (const card of cards) player.removeCard(card.id);
+        this.deck = shuffleDeck([...this.deck, ...cards]);
+        for (let i = 0; i < cards.length; i++) player.addCard(this.deck.pop()!);
+    }
+
+    /** Discards cards, face up at the owner's seat until the next reshuffle, and knocks them out if none are left. */
+    private revealCards(player: Player, cards: Card[], timedOut?: boolean): void {
+        for (const card of [...cards]) {
+            if (!player.removeCard(card.id)) continue;
+            this.discardPile.push(card);
+            player.revealedCards.push(card);
+            this.log({
+                type: ActionType.CARD_LOST,
+                playerId: player.id,
+                cardRevealed: card.type,
+                timedOut: timedOut || undefined,
+            });
+        }
+        if (player.cards.length === 0 && player.isAlive) {
+            player.eliminate();
+            this.log({ type: ActionType.PLAYER_ELIMINATED, playerId: player.id });
+        }
+    }
+
+    /** A player leaves mid-game for good: their cards are revealed and the game moves on without them. */
+    public leave(playerId: string): void {
+        const player = this.getPlayerById(playerId);
+        if (!player || player.hasLeft) return;
+        if (this.phase === GamePhase.WAITING) {
+            this.removePlayer(playerId);
+            if (this.hostPlayerId === playerId && this.players[0]) this.hostPlayerId = this.players[0].id;
+            return;
+        }
+        player.hasLeft = true;
+        player.setConnectionStatus(false);
+        if (this.phase === GamePhase.ENDED || !player.isAlive) return;
+
+        this.log({ type: ActionType.PLAYER_LEFT, playerId });
+        const pa = this.pendingAction;
+        if (pa?.exchangeOptions && pa.action.playerId === playerId) {
+            const drawn = pa.exchangeOptions.filter((o) => !player.cards.some((c) => c.id === o.id));
+            this.discardPile.push(...drawn);
+        }
+        this.revealCards(player, player.cards);
+        const owedCard = this.playersWhoMustLoseCard.delete(playerId);
+
+        if (this.isGameOver()) {
+            this.endGame();
+            return;
+        }
+        const isActor = pa?.action.playerId === playerId;
+        if (isActor) {
+            this.pendingAction = null;
+            this.pendingResolution = "action_fail";
+            this.phase = GamePhase.PLAYING;
+        }
+        if (this.playersWhoMustLoseCard.size > 0) return; // Someone else still owes a card first.
+        if (isActor || owedCard) {
+            this.finalizePendingResolution();
+        } else if (pa?.block) {
+            if (pa.block.blockerId === playerId) {
+                this.pendingResolution = "action_success";
+                this.finalizePendingResolution();
+            } else if (this.allResponded(pa.block.responses, pa.block.blockerId)) {
+                this.resolveStandingBlock();
+                this.finalizePendingResolution();
+            }
+        } else if (pa && !pa.exchangeOptions) {
+            if (this.allResponded(pa.responses, pa.action.playerId)) {
+                this.pendingResolution = "action_success";
+                this.finalizePendingResolution();
+            }
+        } else if (!pa && this.getCurrentPlayer()?.id === playerId) {
+            this.nextTurn();
+        }
+    }
+
+    private allResponded(responses: { [playerId: string]: ResponseType }, exceptId: string): boolean {
+        return this.getAlivePlayers().every((p) => p.id === exceptId || responses[p.id] !== undefined);
+    }
+
+    /** The block goes unchallenged: a Double Contessa redirects the assassination, anything else stops the action. */
+    private resolveStandingBlock(): void {
+        const pa = this.pendingAction;
+        const redirectId = pa?.block?.isDouble ? pa.block.redirectTargetId : undefined;
+        const redirectTarget = redirectId ? this.getPlayerById(redirectId) : null;
+        if (pa && pa.action.type === ActionType.ASSASSINATE && redirectTarget?.isAlive) {
+            pa.action = { ...pa.action, targetId: redirectTarget.id };
+            this.pendingResolution = "action_success";
+        } else {
+            this.pendingResolution = "action_fail";
+        }
     }
 
     public getCurrentPlayer(): Player | null {
@@ -165,7 +386,7 @@ export class Game {
         do {
             this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
         } while (!this.players[this.currentPlayerIndex].isAlive);
-        this.turnStartedAt = Date.now();
+        this.turnNumber++;
     }
 
     public isGameOver(): boolean {
@@ -175,8 +396,8 @@ export class Game {
     public endGame(): void {
         this.phase = GamePhase.ENDED;
         this.pendingAction = null;
-        if (this.turnTimerHandle) { clearTimeout(this.turnTimerHandle); this.turnTimerHandle = null; }
-        if (this.challengeTimerHandle) { clearTimeout(this.challengeTimerHandle); this.challengeTimerHandle = null; }
+        this.playersWhoMustLoseCard.clear();
+        this.clearTimer();
     }
 
     public getWinner(): Player | null {
@@ -194,14 +415,6 @@ export class Game {
         if (!player) return false;
         player.isReady = ready;
         return true;
-    }
-
-    private reshuffleIfNeeded(): void {
-        if (this.deck.length === 0 && this.discardPile.length > 0) {
-            this.deck.push(...this.discardPile);
-            this.discardPile = [];
-            this.deck = shuffleDeck(this.deck);
-        }
     }
 
     // --- Action Management ---
@@ -245,14 +458,6 @@ export class Game {
         }
     }
 
-    private getEligibleResponders(): string[] {
-        if (!this.pendingAction) return [];
-        const actorId = this.pendingAction.action.playerId;
-        return this.getAlivePlayers()
-            .filter((p) => p.id !== actorId)
-            .map((p) => p.id);
-    }
-
     public declareAction(
         playerId: string,
         actionType: ActionType,
@@ -261,24 +466,28 @@ export class Game {
         coupTargetCard?: CardType,
     ): { success: boolean; error?: string; immediate?: boolean; needsCardLoss?: string } {
         const currentPlayer = this.getCurrentPlayer();
-        if (!currentPlayer || currentPlayer.id !== playerId) {
-            return { success: false, error: "Not your turn" };
+        if (this.phase !== GamePhase.PLAYING || this.pendingAction || this.playersWhoMustLoseCard.size > 0) {
+            return { success: false, error: "Wait for the last move to finish." };
         }
+        if (!currentPlayer || currentPlayer.id !== playerId) {
+            return { success: false, error: "It's not your turn." };
+        }
+        if (targetId === playerId) return { success: false, error: "Pick another player." };
         const player = this.getPlayerById(playerId);
         if (!player || !player.isAlive) {
-            return { success: false, error: "Player not alive" };
+            return { success: false, error: "You're out of this game." };
         }
 
         // Coin checks differ by ruleset
         if (this.ruleset === Ruleset.WAUKEGAN) {
             // Waukegan: income/FA blocked at 10+, no forced coup, max 12
             if (player.coins >= 10 && (actionType === ActionType.INCOME || actionType === ActionType.FOREIGN_AID)) {
-                return { success: false, error: "Cannot take coins when at 10+" };
+                return { success: false, error: "You can't take coins with 10 or more." };
             }
         } else {
             // Standard: must coup at 10+
             if (player.coins >= 10 && actionType !== ActionType.COUP) {
-                return { success: false, error: "Must Coup with 10+ coins" };
+                return { success: false, error: "With 10 or more coins, you must Coup." };
             }
         }
 
@@ -299,28 +508,17 @@ export class Game {
 
         // Coup: no challenge/block, resolve immediately
         if (actionType === ActionType.COUP) {
-            if (!player.canAfford(7)) return { success: false, error: "Need 7 coins to Coup" };
+            if (!player.canAfford(7)) return { success: false, error: "You need 7 coins to Coup." };
             if (!targetId) return { success: false, error: "Coup requires a target" };
             const target = this.getPlayerById(targetId);
-            if (!target || !target.isAlive) return { success: false, error: "Invalid target" };
+            if (!target || !target.isAlive) return { success: false, error: "That player is already out." };
             player.removeCoins(7);
 
             // Waukegan: targeted coup — specify which card to remove
             if (this.ruleset === Ruleset.WAUKEGAN && coupTargetCard) {
-                this.actionHistory.push({
-                    id: crypto.randomUUID(),
-                    type: ActionType.COUP,
-                    playerId,
-                    targetId,
-                    coupTargetCard,
-                    timestamp: new Date(),
-                });
-                if (target.hasCard(coupTargetCard)) {
-                    const cards = target.getCardsOfType(coupTargetCard);
-                    const removed = target.removeCard(cards[0].id);
-                    if (removed) this.discardPile.push(removed);
-                    if (target.cards.length === 0) target.eliminate();
-                }
+                const [named] = target.getCardsOfType(coupTargetCard);
+                this.log({ type: ActionType.COUP, playerId, targetId, coupTargetCard, hit: !!named });
+                if (named) this.revealCards(target, [named]);
                 // Miss: coins spent, nothing happens to target
                 if (this.isGameOver()) {
                     this.endGame();
@@ -347,17 +545,17 @@ export class Game {
 
         // Assassinate: deduct coins now (coins stay spent even if blocked)
         if (actionType === ActionType.ASSASSINATE) {
-            if (!player.canAfford(3)) return { success: false, error: "Need 3 coins to Assassinate" };
+            if (!player.canAfford(3)) return { success: false, error: "You need 3 coins to Assassinate." };
             if (!targetId) return { success: false, error: "Assassination requires a target" };
             const target = this.getPlayerById(targetId);
-            if (!target || !target.isAlive) return { success: false, error: "Invalid target" };
+            if (!target || !target.isAlive) return { success: false, error: "That player is already out." };
             player.removeCoins(3);
         }
 
         if (actionType === ActionType.STEAL) {
             if (!targetId) return { success: false, error: "Steal requires a target" };
             const target = this.getPlayerById(targetId);
-            if (!target || !target.isAlive) return { success: false, error: "Invalid target" };
+            if (!target || !target.isAlive) return { success: false, error: "That player is already out." };
         }
 
         const useDouble = isDouble && this.ruleset === Ruleset.WAUKEGAN;
@@ -398,8 +596,6 @@ export class Game {
             challengeableBy,
             blockableBy,
             responses: {},
-            timeoutDuration: 10000,
-            startedAt: Date.now(),
             canBlock,
             canChallenge,
         };
@@ -424,7 +620,13 @@ export class Game {
         needsCardLoss?: string[];
     } {
         if (!this.pendingAction || this.phase !== GamePhase.CHALLENGE_PHASE) {
-            return { success: false, error: "No pending action", event: "waiting" };
+            return { success: false, error: "That claim is already settled.", event: "waiting" };
+        }
+        if (this.playersWhoMustLoseCard.size > 0) {
+            return { success: false, error: "That claim is already settled.", event: "waiting" };
+        }
+        if (!this.getPlayerById(responderId)?.isAlive) {
+            return { success: false, error: "You're out of this game.", event: "waiting" };
         }
         const pa = this.pendingAction;
         const actorId = pa.action.playerId;
@@ -433,7 +635,7 @@ export class Game {
             return { success: false, error: "Cannot respond to your own action", event: "waiting" };
         }
         if (pa.responses[responderId] !== undefined) {
-            return { success: false, error: "Already responded", event: "waiting" };
+            return { success: false, error: "You already answered.", event: "waiting" };
         }
 
         if (response === ResponseType.CHALLENGE) {
@@ -454,20 +656,10 @@ export class Game {
                 // Challenge failed: actor proves card(s), challenger loses influence
                 if (actionIsDouble) {
                     const cards = actor.getCardsOfType(claimedCard);
-                    actor.removeCard(cards[0].id);
-                    actor.removeCard(cards[1].id);
-                    this.deck.push(cards[0], cards[1]);
-                    this.deck = shuffleDeck(this.deck);
-                    actor.addCard(this.deck.pop()!);
-                    actor.addCard(this.deck.pop()!);
+                    this.swapProvenCards(actor, cards.slice(0, 2));
                 } else {
                     const cardInstances = actor.getCardsOfType(claimedCard);
-                    const cardToReturn = cardInstances[0];
-                    actor.removeCard(cardToReturn.id);
-                    this.deck.push(cardToReturn);
-                    this.deck = shuffleDeck(this.deck);
-                    const newCard = this.deck.pop()!;
-                    actor.addCard(newCard);
+                    this.swapProvenCards(actor, cardInstances.slice(0, 1));
                 }
                 this.actionHistory.push({
                     id: crypto.randomUUID(),
@@ -475,6 +667,7 @@ export class Game {
                     playerId: responderId,
                     targetId: actorId,
                     cardClaimed: claimedCard,
+                    isDouble: actionIsDouble || undefined,
                     timestamp: new Date(),
                 });
                 this.playersWhoMustLoseCard.add(responderId);
@@ -494,6 +687,7 @@ export class Game {
                     playerId: responderId,
                     targetId: actorId,
                     cardClaimed: claimedCard,
+                    isDouble: actionIsDouble || undefined,
                     timestamp: new Date(),
                 });
                 this.playersWhoMustLoseCard.add(actorId);
@@ -532,6 +726,13 @@ export class Game {
                     };
                 }
             }
+            // Redirecting has to name someone else who is still in, and never the assassin.
+            if (redirectTargetId) {
+                const redirectTarget = this.getPlayerById(redirectTargetId);
+                if (!redirectTarget?.isAlive || redirectTargetId === responderId || redirectTargetId === actorId) {
+                    return { success: false, error: "Pick another player to redirect to.", event: "waiting" };
+                }
+            }
             pa.block = {
                 blockerId: responderId,
                 cardClaimed,
@@ -548,6 +749,7 @@ export class Game {
                 targetId: actorId,
                 cardClaimed,
                 isDouble: blockIsDouble || undefined,
+                redirectTargetId: pa.block.redirectTargetId,
                 timestamp: new Date(),
             });
             return { success: true, event: "block_declared" };
@@ -555,9 +757,7 @@ export class Game {
 
         if (response === ResponseType.ALLOW) {
             pa.responses[responderId] = ResponseType.ALLOW;
-            const eligibleResponders = this.getEligibleResponders();
-            const allResponded = eligibleResponders.every((id) => pa.responses[id] !== undefined);
-            if (allResponded) {
+            if (this.allResponded(pa.responses, actorId)) {
                 this.pendingResolution = "action_success";
                 return { success: true, event: "action_resolved" };
             }
@@ -579,7 +779,13 @@ export class Game {
         needsCardLoss?: string[];
     } {
         if (!this.pendingAction?.block || this.phase !== GamePhase.BLOCK_PHASE) {
-            return { success: false, error: "No pending block", event: "waiting" };
+            return { success: false, error: "That block is already settled.", event: "waiting" };
+        }
+        if (this.playersWhoMustLoseCard.size > 0) {
+            return { success: false, error: "That block is already settled.", event: "waiting" };
+        }
+        if (!this.getPlayerById(responderId)?.isAlive) {
+            return { success: false, error: "You're out of this game.", event: "waiting" };
         }
         const block = this.pendingAction.block;
 
@@ -587,7 +793,7 @@ export class Game {
             return { success: false, error: "Cannot respond to your own block", event: "waiting" };
         }
         if (block.responses[responderId] !== undefined) {
-            return { success: false, error: "Already responded", event: "waiting" };
+            return { success: false, error: "You already answered.", event: "waiting" };
         }
 
         if (response === ResponseType.CHALLENGE) {
@@ -604,32 +810,11 @@ export class Game {
                 // Block challenge failed: blocker proves card(s), challenger loses, block stands
                 if (blockIsDouble) {
                     const cards = blocker.getCardsOfType(block.cardClaimed);
-                    blocker.removeCard(cards[0].id);
-                    blocker.removeCard(cards[1].id);
-                    this.deck.push(cards[0], cards[1]);
-                    this.deck = shuffleDeck(this.deck);
-                    blocker.addCard(this.deck.pop()!);
-                    blocker.addCard(this.deck.pop()!);
-                    // Double Contessa redirect: assassination goes to redirect target
-                    if (block.redirectTargetId && this.pendingAction!.action.type === ActionType.ASSASSINATE) {
-                        const redirectTarget = this.getPlayerById(block.redirectTargetId);
-                        if (redirectTarget && redirectTarget.isAlive) {
-                            this.pendingAction!.action.targetId = block.redirectTargetId;
-                            this.pendingResolution = "action_success";
-                        } else {
-                            this.pendingResolution = "action_fail";
-                        }
-                    } else {
-                        this.pendingResolution = "action_fail";
-                    }
+                    this.swapProvenCards(blocker, cards.slice(0, 2));
+                    this.resolveStandingBlock();
                 } else {
                     const cardInstances = blocker.getCardsOfType(block.cardClaimed);
-                    const cardToReturn = cardInstances[0];
-                    blocker.removeCard(cardToReturn.id);
-                    this.deck.push(cardToReturn);
-                    this.deck = shuffleDeck(this.deck);
-                    const newCard = this.deck.pop()!;
-                    blocker.addCard(newCard);
+                    this.swapProvenCards(blocker, cardInstances.slice(0, 1));
                     this.pendingResolution = "action_fail";
                 }
                 this.actionHistory.push({
@@ -638,6 +823,7 @@ export class Game {
                     playerId: responderId,
                     targetId: block.blockerId,
                     cardClaimed: block.cardClaimed,
+                    isDouble: blockIsDouble || undefined,
                     timestamp: new Date(),
                 });
                 this.playersWhoMustLoseCard.add(responderId);
@@ -656,20 +842,12 @@ export class Game {
                     playerId: responderId,
                     targetId: block.blockerId,
                     cardClaimed: block.cardClaimed,
+                    isDouble: blockIsDouble || undefined,
                     timestamp: new Date(),
                 });
                 // Dylan's Gambit: Waukegan + assassination + blocker bluffed = lose ALL cards
                 if (this.ruleset === Ruleset.WAUKEGAN && this.pendingAction!.action.type === ActionType.ASSASSINATE) {
-                    for (const card of [...blocker.cards]) {
-                        blocker.removeCard(card.id);
-                    }
-                    blocker.eliminate();
-                    this.actionHistory.push({
-                        id: crypto.randomUUID(),
-                        type: ActionType.PLAYER_ELIMINATED,
-                        playerId: block.blockerId,
-                        timestamp: new Date(),
-                    });
+                    this.revealCards(blocker, blocker.cards);
                     this.pendingResolution = "action_success";
                     return {
                         success: true,
@@ -694,26 +872,8 @@ export class Game {
 
         if (response === ResponseType.ALLOW) {
             block.responses[responderId] = ResponseType.ALLOW;
-            const eligibleResponders = this.getAlivePlayers()
-                .filter((p) => p.id !== block.blockerId)
-                .map((p) => p.id);
-            const allResponded = eligibleResponders.every((id) => block.responses[id] !== undefined);
-            if (allResponded) {
-                // Waukegan: Double Contessa redirect — assassination goes to redirect target
-                if (
-                    this.ruleset === Ruleset.WAUKEGAN &&
-                    block.isDouble &&
-                    block.redirectTargetId &&
-                    this.pendingAction!.action.type === ActionType.ASSASSINATE
-                ) {
-                    const redirectTarget = this.getPlayerById(block.redirectTargetId);
-                    if (redirectTarget && redirectTarget.isAlive) {
-                        this.pendingAction!.action.targetId = block.redirectTargetId;
-                        this.pendingResolution = "action_success";
-                        return { success: true, event: "block_stands" };
-                    }
-                }
-                this.pendingResolution = "action_fail";
+            if (this.allResponded(block.responses, block.blockerId)) {
+                this.resolveStandingBlock();
                 return { success: true, event: "block_stands" };
             }
             return { success: true, event: "waiting" };
@@ -725,11 +885,12 @@ export class Game {
     public loseCard(
         playerId: string,
         cardId: string,
+        timedOut?: boolean,
     ): { success: boolean; error?: string; eliminated: boolean; gameOver: boolean; pendingCardLoss: boolean } {
         if (!this.playersWhoMustLoseCard.has(playerId)) {
             return {
                 success: false,
-                error: "Player does not need to lose a card",
+                error: "You don't have a card to give up right now.",
                 eliminated: false,
                 gameOver: false,
                 pendingCardLoss: false,
@@ -745,38 +906,19 @@ export class Game {
                 pendingCardLoss: false,
             };
         }
-        const card = player.removeCard(cardId);
+        const card = player.cards.find((c) => c.id === cardId);
         if (!card) {
             return {
                 success: false,
-                error: "Card not found",
+                error: "Pick one of your own cards.",
                 eliminated: false,
                 gameOver: false,
                 pendingCardLoss: false,
             };
         }
-        this.discardPile.push(card);
         this.playersWhoMustLoseCard.delete(playerId);
-
-        this.actionHistory.push({
-            id: crypto.randomUUID(),
-            type: ActionType.CARD_LOST,
-            playerId,
-            cardRevealed: card.type,
-            timestamp: new Date(),
-        });
-
-        let eliminated = false;
-        if (player.cards.length === 0) {
-            player.eliminate();
-            eliminated = true;
-            this.actionHistory.push({
-                id: crypto.randomUUID(),
-                type: ActionType.PLAYER_ELIMINATED,
-                playerId,
-                timestamp: new Date(),
-            });
-        }
+        this.revealCards(player, [card], timedOut);
+        const eliminated = !player.isAlive;
 
         if (this.isGameOver()) {
             this.endGame();
@@ -790,23 +932,13 @@ export class Game {
         return { success: true, eliminated, gameOver: false, pendingCardLoss };
     }
 
-    public autoResolveAction(): void {
-        this.pendingResolution = "action_success";
-        this.finalizePendingResolution();
-    }
-
-    public autoResolveBlock(): void {
-        this.pendingResolution = "action_fail";
-        this.finalizePendingResolution();
-    }
-
     public finalizePendingResolution(): void {
         if (this.pendingResolution === "action_success" && this.pendingAction) {
             this.executeAction(this.pendingAction.action);
         } else {
             this.pendingAction = null;
             this.phase = GamePhase.PLAYING;
-            if (!this.isGameOver()) this.nextTurn();
+            this.nextTurn();
         }
         this.pendingResolution = "next_turn";
     }
@@ -858,8 +990,8 @@ export class Game {
             case ActionType.EXCHANGE: {
                 const drawCount = isDouble ? 3 : 2;
                 const drawn: Card[] = [];
+                this.refillDeck(drawCount, player.id);
                 for (let i = 0; i < drawCount; i++) {
-                    this.reshuffleIfNeeded();
                     if (this.deck.length === 0) break;
                     drawn.push(this.deck.pop()!);
                 }

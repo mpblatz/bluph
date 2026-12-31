@@ -7,10 +7,15 @@ export interface Rule {
 }
 
 export const EXCHANGE_DESC =
-    "Draw 2 cards from the deck, keep as many as you had, return the rest. Can be challenged.";
+    "Draw 2 cards from the deck, keep as many as you had, discard the rest. Can be challenged.";
+
+export const DISCARD_DESC =
+    "Cards that are lost or swapped out go to the discard pile. When the deck runs too low to draw from, the pile is shuffled back in.";
+
+export const STANDARD_SUMMARY = "The classic game: claim one card at a time, and you have to Coup at 10 coins.";
 
 export const WAUKEGAN_SUMMARY =
-    "Optional house rules: claim two of the same card for a stronger move, and you're never forced to Coup.";
+    "House rules: claim two of the same card for a stronger move. Coups are never forced, but you must name the card, and a miss wastes your coins.";
 
 export const HOW_TO_PLAY = [
     "Each player gets 2 coins and 2 hidden cards, called influence.",
@@ -45,7 +50,7 @@ export const WAUKEGAN_RULES: Rule[] = [
     { name: "Coin Cap", desc: "Maximum 12 coins. Income and Foreign Aid are blocked at 10+. No forced Coup." },
     {
         name: "Double Claims",
-        desc: "On your turn you can claim to have two of the same card for a powered-up effect. Challenging requires proving you actually hold both.",
+        desc: "On your turn you can claim to have two of the same card for a powered-up effect. If someone challenges you, you have to prove you hold both.",
     },
     { name: "Double Duke", role: "duke", desc: "Take 5 coins instead of 3." },
     { name: "Double Captain", role: "captain", desc: "Steal 3 coins. Cannot be blocked." },

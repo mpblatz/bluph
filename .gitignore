@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Compiled output; a stale copy here gets loaded instead of types.ts
+server/shared/*.js

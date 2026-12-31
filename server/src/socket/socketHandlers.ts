@@ -1,96 +1,24 @@
 import { Server, Socket } from "socket.io";
-import { ActionType, GamePhase, ResponseType, Ruleset } from "../../shared/types.js";
+import { GamePhase, ResponseType } from "../../shared/types.js";
 import { Game } from "../game/Game.js";
+import { Player } from "../game/Player.js";
 import { GameService } from "../services/GameService.js";
 import { PlayerService } from "../services/PlayerService.js";
-import crypto from "crypto";
 
-const TURN_TIMER_MS = 20000;
-const CHALLENGE_TIMER_MS = 10000;
+/** Long enough that a page change or refresh never flashes "Disconnected". */
+const DISCONNECT_GRACE_MS = 1500;
 
-function broadcastToGame(io: Server, game: Game, _playerService: PlayerService): void {
-    io.to(game.code).emit("game-state-update", { gameState: game.getGameState() });
+/** Sends each player their own view. Never emit game state to the whole room: it holds hidden cards. */
+function emitToPlayers(io: Server, game: Game, event: string, payload: (playerId: string) => unknown): void {
+    for (const player of game.players) {
+        if (!player.hasLeft) io.to(player.socketId).emit(event, payload(player.id));
+    }
 }
 
-function startTurnTimer(io: Server, game: Game, playerService: PlayerService): void {
-    if (game.turnTimerHandle) { clearTimeout(game.turnTimerHandle); game.turnTimerHandle = null; }
-    if (game.phase !== GamePhase.PLAYING || game.pendingAction !== null) return;
-
-    const currentPlayer = game.getCurrentPlayer();
-    if (!currentPlayer) return;
-
-    game.turnTimerHandle = setTimeout(() => {
-        game.turnTimerHandle = null;
-        const player = game.getCurrentPlayer();
-        if (!player || game.phase !== GamePhase.PLAYING || game.pendingAction !== null) return;
-
-        const canIncome = !(
-            (game.ruleset === Ruleset.STANDARD && player.coins >= 10) ||
-            (game.ruleset === Ruleset.WAUKEGAN && player.coins >= 10)
-        );
-
-        if (canIncome) {
-            game.declareAction(player.id, ActionType.INCOME);
-        } else {
-            game.actionHistory.push({
-                id: crypto.randomUUID(),
-                type: ActionType.TURN_SKIPPED,
-                playerId: player.id,
-                timestamp: new Date(),
-            });
-            game.nextTurn();
-        }
-
-        broadcastToGame(io, game, playerService);
-        startTurnTimer(io, game, playerService);
-    }, TURN_TIMER_MS);
-}
-
-function cancelTurnTimer(game: Game): void {
-    if (game.turnTimerHandle) { clearTimeout(game.turnTimerHandle); game.turnTimerHandle = null; }
-}
-
-function startChallengeTimer(io: Server, game: Game, playerService: PlayerService): void {
-    cancelChallengeTimer(game);
-    if (!game.pendingAction || (game.phase !== GamePhase.CHALLENGE_PHASE && game.phase !== GamePhase.BLOCK_PHASE)) return;
-
-    game.challengeTimerHandle = setTimeout(() => {
-        game.challengeTimerHandle = null;
-        if (!game.pendingAction) return;
-
-        if (game.phase === GamePhase.CHALLENGE_PHASE) {
-            // Auto-allow all remaining responders
-            const eligible = game.getAlivePlayers()
-                .filter((p) => p.id !== game.pendingAction!.action.playerId)
-                .map((p) => p.id);
-            for (const id of eligible) {
-                if (game.pendingAction.responses[id] === undefined) {
-                    game.pendingAction.responses[id] = ResponseType.ALLOW;
-                }
-            }
-            game.autoResolveAction();
-        } else if (game.phase === GamePhase.BLOCK_PHASE && game.pendingAction.block) {
-            // Auto-allow all remaining block responders
-            const blockerId = game.pendingAction.block.blockerId;
-            const eligible = game.getAlivePlayers()
-                .filter((p) => p.id !== blockerId)
-                .map((p) => p.id);
-            for (const id of eligible) {
-                if (game.pendingAction.block!.responses[id] === undefined) {
-                    game.pendingAction.block!.responses[id] = ResponseType.ALLOW;
-                }
-            }
-            // Block stands — action fails
-            game.autoResolveBlock();
-        }
-
-        broadcastToGame(io, game, playerService);
-        startTurnTimer(io, game, playerService);
-    }, CHALLENGE_TIMER_MS);
-}
-
-function cancelChallengeTimer(game: Game): void {
-    if (game.challengeTimerHandle) { clearTimeout(game.challengeTimerHandle); game.challengeTimerHandle = null; }
+/** Call after every change: keeps the timer matched to what the game is waiting for, then updates everyone. */
+function sync(io: Server, game: Game): void {
+    game.syncTimer(() => sync(io, game));
+    emitToPlayers(io, game, "game-state-update", (id) => ({ gameState: game.getGameState(id) }));
 }
 
 function handleCreateGame(socket: Socket, _io: Server, gameService: GameService, playerService: PlayerService) {
@@ -110,7 +38,7 @@ function handleCreateGame(socket: Socket, _io: Server, gameService: GameService,
                     success: true,
                     gameCode,
                     gameState: game.getGameState(player.id),
-                    playerState: player.getPrivateState(),
+                    playerState: { ...player.getPrivateState(), token: player.token },
                 });
             } else {
                 callback({ success: false, error: "Failed to create game" });
@@ -122,7 +50,7 @@ function handleCreateGame(socket: Socket, _io: Server, gameService: GameService,
     };
 }
 
-function handleJoinGame(socket: Socket, _io: Server, gameService: GameService, playerService: PlayerService) {
+function handleJoinGame(socket: Socket, io: Server, gameService: GameService, playerService: PlayerService) {
     return async (data: any, callback: Function) => {
         try {
             const { gameCode, playerName } = data;
@@ -136,14 +64,14 @@ function handleJoinGame(socket: Socket, _io: Server, gameService: GameService, p
             if (game.addPlayer(player)) {
                 playerService.setPlayerGame(player.id, gameCode);
                 socket.join(gameCode);
-                socket.to(gameCode).emit("player-joined", {
+                emitToPlayers(io, game, "player-joined", (id) => ({
                     player: player.getPublicState(),
-                    gameState: game.getGameState(),
-                });
+                    gameState: game.getGameState(id),
+                }));
                 callback({
                     success: true,
                     gameState: game.getGameState(player.id),
-                    playerState: player.getPrivateState(),
+                    playerState: { ...player.getPrivateState(), token: player.token },
                 });
             } else {
                 callback({ success: false, error: "Cannot join game" });
@@ -167,14 +95,26 @@ function handleStartGame(socket: Socket, io: Server, gameService: GameService, p
             if (game.hostPlayerId !== player.id) {
                 return callback({ success: false, error: "Only host can start game" });
             }
-            const nonHostPlayers = game.players.filter((p) => p.id !== game.hostPlayerId);
-            if (nonHostPlayers.length > 0 && !nonHostPlayers.every((p) => p.isReady)) {
-                return callback({ success: false, error: "Not all players are ready" });
+            // Someone whose browser is gone shouldn't hold up the table, or be dealt in.
+            const isHere = (p: Player) => p.isConnected || p.id === game.hostPlayerId;
+            const present = game.players.filter(isHere);
+            if (!present.every((p) => p.isReady || p.id === game.hostPlayerId)) {
+                return callback({ success: false, error: "Not everyone is ready." });
+            }
+            if (present.length < 2) {
+                return callback({ success: false, error: "You need at least one more player." });
+            }
+            if (game.phase === GamePhase.WAITING) {
+                for (const absent of game.players.filter((p) => !isHere(p))) {
+                    game.removePlayer(absent.id);
+                    playerService.removePlayerFromGame(absent.id);
+                    playerService.removePlayer(absent.id);
+                }
             }
             if (game.startGame()) {
-                // Emit game-started to all players in the room so they can navigate to the game page
-                io.to(gameCode).emit("game-started", game.getGameState());
-                startTurnTimer(io, game, playerService);
+                // Tells everyone in the lobby to move to the game page
+                game.syncTimer(() => sync(io, game));
+                emitToPlayers(io, game, "game-started", (id) => game.getGameState(id));
                 callback({ success: true });
             } else {
                 callback({ success: false, error: "Cannot start game" });
@@ -186,7 +126,7 @@ function handleStartGame(socket: Socket, io: Server, gameService: GameService, p
     };
 }
 
-function handleDisconnect(socket: Socket, _io: Server, _gameService: GameService, playerService: PlayerService) {
+function handleDisconnect(socket: Socket, io: Server, gameService: GameService, playerService: PlayerService) {
     return () => {
         try {
             const player = playerService.getPlayerBySocket(socket.id);
@@ -194,8 +134,11 @@ function handleDisconnect(socket: Socket, _io: Server, _gameService: GameService
                 player.setConnectionStatus(false);
                 player.updateLastSeen();
                 const gameCode = playerService.getPlayerGameCode(player.id);
-                if (gameCode) {
-                    socket.to(gameCode).emit("player-disconnected", player.name);
+                const game = gameCode ? gameService.getGame(gameCode) : null;
+                if (game) {
+                    setTimeout(() => {
+                        if (!player.isConnected) sync(io, game);
+                    }, DISCONNECT_GRACE_MS);
                 }
                 console.log(`Player ${player.name} disconnected`);
             }
@@ -208,18 +151,19 @@ function handleDisconnect(socket: Socket, _io: Server, _gameService: GameService
 function handleReconnect(socket: Socket, io: Server, gameService: GameService, playerService: PlayerService) {
     return async (data: any, callback: Function) => {
         try {
-            const { playerId, gameCode } = data;
+            const { playerId, gameCode, token } = data;
             if (!playerId || !gameCode) {
                 return callback({ success: false, error: "Missing reconnection data" });
             }
             const game = gameService.getGame(gameCode);
             if (!game) return callback({ success: false, error: "Game not found" });
 
-            if (game.reconnectPlayer(playerId, socket.id)) {
+            const returning = game.getPlayerById(playerId);
+            if (returning && !returning.hasLeft && token === returning.token) {
                 playerService.updatePlayerSocket(playerId, socket.id);
+                game.reconnectPlayer(playerId, socket.id);
                 socket.join(gameCode);
-                // Broadcast personalized state to every player so no one loses their cards
-                broadcastToGame(io, game, playerService);
+                sync(io, game);
                 callback({ success: true, gameState: game.getGameState(playerId), chatHistory: game.chatHistory });
             } else {
                 callback({ success: false, error: "Cannot reconnect" });
@@ -270,13 +214,7 @@ function handlePerformAction(socket: Socket, io: Server, gameService: GameServic
             const result = game.declareAction(player.id, actionType, targetId, isDouble, coupTargetCard);
             if (!result.success) return callback({ success: false, error: result.error });
 
-            broadcastToGame(io, game, playerService);
-            if (result.immediate) {
-                startTurnTimer(io, game, playerService);
-            } else {
-                cancelTurnTimer(game);
-                startChallengeTimer(io, game, playerService);
-            }
+            sync(io, game);
             callback({ success: true, immediate: result.immediate });
         } catch (error) {
             console.error("Error performing action:", error);
@@ -302,19 +240,9 @@ function handleRespondToAction(socket: Socket, io: Server, gameService: GameServ
             if (!result.success) return callback({ success: false, error: result.error });
 
             // When all players allowed, finalize the action
-            if (result.event === "action_resolved") {
-                cancelChallengeTimer(game);
-                game.finalizePendingResolution();
-            } else if (result.event === "block_declared") {
-                // Reset timer for the block challenge phase
-                if (game.pendingAction) game.pendingAction.startedAt = Date.now();
-                startChallengeTimer(io, game, playerService);
-            } else if (result.event === "challenge_resolved") {
-                cancelChallengeTimer(game);
-            }
+            if (result.event === "action_resolved") game.finalizePendingResolution();
 
-            broadcastToGame(io, game, playerService);
-            startTurnTimer(io, game, playerService);
+            sync(io, game);
             callback({ success: true, event: result.event });
         } catch (error) {
             console.error("Error responding to action:", error);
@@ -339,8 +267,6 @@ function handleRespondToBlock(socket: Socket, io: Server, gameService: GameServi
             const result = game.respondToBlock(player.id, response as ResponseType);
             if (!result.success) return callback({ success: false, error: result.error });
 
-            cancelChallengeTimer(game);
-
             // When all players allowed the block (block stands, action fails), finalize
             if (result.event === "block_stands") {
                 game.finalizePendingResolution();
@@ -349,8 +275,7 @@ function handleRespondToBlock(socket: Socket, io: Server, gameService: GameServi
                 game.finalizePendingResolution();
             }
 
-            broadcastToGame(io, game, playerService);
-            startTurnTimer(io, game, playerService);
+            sync(io, game);
             callback({ success: true, event: result.event });
         } catch (error) {
             console.error("Error responding to block:", error);
@@ -376,8 +301,7 @@ function handleChooseCardToLose(socket: Socket, io: Server, gameService: GameSer
             if (!result.success) return callback({ success: false, error: result.error });
 
             // finalizePendingResolution is called internally by loseCard when no more pending losses
-            broadcastToGame(io, game, playerService);
-            startTurnTimer(io, game, playerService);
+            sync(io, game);
             callback({ success: true, eliminated: result.eliminated, gameOver: result.gameOver });
         } catch (error) {
             console.error("Error choosing card to lose:", error);
@@ -402,8 +326,7 @@ function handleChooseExchangeCards(socket: Socket, io: Server, gameService: Game
             const result = game.performExchange(player.id, keepCardIds);
             if (!result.success) return callback({ success: false, error: result.error });
 
-            broadcastToGame(io, game, playerService);
-            startTurnTimer(io, game, playerService);
+            sync(io, game);
             callback({ success: true });
         } catch (error) {
             console.error("Error choosing exchange cards:", error);
@@ -422,10 +345,19 @@ function handleResetGame(socket: Socket, io: Server, gameService: GameService, p
             const game = gameService.getGame(gameCode);
             if (!game) return callback({ success: false, error: "Game not found" });
 
-            cancelTurnTimer(game);
-            cancelChallengeTimer(game);
+            if (!game.getPlayerById(player.id)) return callback({ success: false, error: "Not in a game" });
+            if (game.phase !== GamePhase.ENDED) {
+                return callback({ success: false, error: "This game isn't over yet." });
+            }
+            if (game.hostPlayerId !== player.id) {
+                // Only the host resets, unless they're gone: then whoever asks takes over.
+                if (game.getPlayerById(game.hostPlayerId)?.isConnected) {
+                    return callback({ success: false, error: "Only the host can start a new game." });
+                }
+                game.hostPlayerId = player.id;
+            }
             game.resetGame();
-            io.to(gameCode).emit("game-state-update", { gameState: game.getGameState() });
+            sync(io, game);
             callback({ success: true });
         } catch (error) {
             console.error("Error resetting game:", error);
@@ -447,14 +379,38 @@ function handleEndGame(socket: Socket, io: Server, gameService: GameService, pla
                 return callback({ success: false, error: "Only host can end game" });
             }
 
-            cancelTurnTimer(game);
-            cancelChallengeTimer(game);
             game.endGame();
             io.to(gameCode).emit("game-ended");
             gameService.removeGame(gameCode);
             callback({ success: true });
         } catch (error) {
             console.error("Error ending game:", error);
+            callback({ success: false, error: "Server error" });
+        }
+    };
+}
+
+function handleLeaveGame(socket: Socket, io: Server, gameService: GameService, playerService: PlayerService) {
+    return (_data: any, callback: Function) => {
+        try {
+            const player = playerService.getPlayerBySocket(socket.id);
+            const gameCode = player && playerService.getPlayerGameCode(player.id);
+            const game = gameCode ? gameService.getGame(gameCode) : null;
+            if (player && gameCode && game) {
+                game.leave(player.id);
+                socket.leave(gameCode);
+                playerService.removePlayerFromGame(player.id);
+                playerService.removePlayer(player.id);
+                if (game.players.every((p) => p.hasLeft)) {
+                    game.clearTimer();
+                    gameService.removeGame(gameCode);
+                } else {
+                    sync(io, game);
+                }
+            }
+            callback({ success: true });
+        } catch (error) {
+            console.error("Error leaving game:", error);
             callback({ success: false, error: "Server error" });
         }
     };
@@ -512,7 +468,7 @@ function handleReadyUp(socket: Socket, io: Server, gameService: GameService, pla
                 return callback({ success: false, error: "Cannot ready up" });
             }
 
-            broadcastToGame(io, game, playerService);
+            sync(io, game);
             callback({ success: true });
         } catch (error) {
             console.error("Error readying up:", error);
@@ -541,6 +497,8 @@ export function registerGameHandlers(
     socket.on("choose-exchange-cards", handleChooseExchangeCards(socket, io, gameService, playerService));
     socket.on("reset-game", handleResetGame(socket, io, gameService, playerService));
     socket.on("end-game", handleEndGame(socket, io, gameService, playerService));
+
+    socket.on("leave-game", handleLeaveGame(socket, io, gameService, playerService));
 
     // Chat events
     socket.on("send-chat-message", handleChatMessage(socket, io, gameService, playerService));

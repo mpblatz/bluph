@@ -5,17 +5,27 @@ interface GameCardProps {
     cardType?: CardType | null;
     faceDown?: boolean;
     empty?: boolean;
-    /** "hero" puts the name in the corner that stays visible when cards are fanned. */
-    size?: "table" | "hero";
+    /**
+     * "hero" puts the name in the corner that stays visible when cards are fanned.
+     * "hand" is your own cards in a game; "mini" is everyone else's, icon only.
+     */
+    size?: "table" | "hero" | "hand" | "mini";
     className?: string;
     style?: React.CSSProperties;
 }
 
 export default function GameCard({ cardType, faceDown, empty, size = "table", className = "", style }: GameCardProps) {
+    const small = {
+        table: "w-16 h-22 rounded-lg",
+        hand: "w-22 h-30 rounded-xl snug:w-19 snug:h-22",
+        mini: "w-9 h-12.5 rounded-md",
+        hero: "",
+    }[size];
+
     if (empty) {
         return (
             <div
-                className={`w-16 h-22 rounded-lg border border-dashed border-gray-600 opacity-30 ${className}`}
+                className={`${small} border border-dashed border-current opacity-40 ${className}`}
                 style={style}
             />
         );
@@ -25,9 +35,9 @@ export default function GameCard({ cardType, faceDown, empty, size = "table", cl
 
     if ((faceDown || !cardType) && size === "hero") {
         return (
-            <div className={`${heroShape} border-gray-600 bg-gray-800 p-[14%] ${className}`} style={style}>
-                <div className="w-full h-full rounded-md border border-gray-500 flex items-center justify-center">
-                    <div className="w-1/3 aspect-square rounded-full border border-gray-400" />
+            <div className={`${heroShape} border-[#a98560] bg-[#15100d] p-[14%] ${className}`} style={style}>
+                <div className="w-full h-full rounded-md border border-[#a88c77] flex items-center justify-center">
+                    <div className="w-1/3 aspect-square rounded-full border border-[#c4a88f]" />
                 </div>
             </div>
         );
@@ -36,20 +46,21 @@ export default function GameCard({ cardType, faceDown, empty, size = "table", cl
     if (faceDown || !cardType) {
         return (
             <div
-                className={`w-16 h-22 rounded-lg border-2 border-gray-600 bg-gray-800 shadow-lg flex items-center justify-center ${className}`}
+                className={`${small} border-2 border-[#a98560] bg-[#15100d] shadow-lg flex items-center justify-center ${className}`}
                 style={style}
             >
-                <div className="w-7 h-11 rounded border border-gray-500 opacity-50 flex items-center justify-center">
-                    <div className="w-3 h-3 rounded-full border border-gray-400 opacity-60" />
+                <div className="w-[45%] h-1/2 rounded border border-[#a88c77] opacity-50 flex items-center justify-center">
+                    <div className="w-2/5 aspect-square rounded-full border border-[#c4a88f] opacity-60" />
                 </div>
             </div>
         );
     }
 
-    const colors = ROLE_STYLES[cardType]?.card ?? "bg-gray-700 border-gray-500 text-white";
+    const colors = ROLE_STYLES[cardType]?.card ?? "bg-gray-700 border-[#a88c77] text-white";
+
+    const Icon = ROLE_STYLES[cardType]?.icon;
 
     if (size === "hero") {
-        const Icon = ROLE_STYLES[cardType]?.icon;
         return (
             <div
                 className={`${heroShape} relative px-[6%] pt-[8%] ${colors} ${className}`}
@@ -71,12 +82,16 @@ export default function GameCard({ cardType, faceDown, empty, size = "table", cl
 
     return (
         <div
-            className={`w-16 h-22 rounded-lg border-2 shadow-lg flex flex-col items-center justify-center gap-0.5 ${colors} ${className}`}
+            className={`${small} border-2 shadow-md flex flex-col items-center justify-center gap-2 ${colors} ${className}`}
             style={style}
+            {...(size === "mini" && { role: "img", "aria-label": cardType, title: cardType })}
         >
-            <span className="text-[10px] capitalize leading-tight text-center px-0.5">
-                {cardType}
-            </span>
+            {Icon && <Icon aria-hidden="true" strokeWidth={1.75} className={size === "hand" ? "w-9 h-9 snug:w-7 snug:h-7" : "w-5 h-5"} />}
+            {size !== "mini" && (
+                <span className={`capitalize leading-none ${size === "hand" ? "text-[13px] snug:text-xs snug:tracking-tight" : "text-[11px]"}`}>
+                    {cardType}
+                </span>
+            )}
         </div>
     );
 }

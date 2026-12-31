@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useGame } from "../context/GameContext";
 import CopyCode from "../components/CopyCode";
+import ModeNote from "../components/ModeNote";
 import PlayerList from "../components/PlayerList";
 import SetupPanel from "../components/SetupPanel";
 import { isGameGone, SERVER_UNREACHABLE } from "../lib/session";
@@ -28,7 +29,7 @@ export default function JoinPage() {
     // "Join Game" on the home screen always means a new code, even with a game still saved.
     const [enteringCode, setEnteringCode] = useState(location.state?.enterCode === true);
     const savedGame = useRef(
-        !enteringCode && gameData?.code && playerData ? { gameCode: gameData.code, playerId: playerData.id } : null,
+        !enteringCode && gameData?.code && playerData ? { gameCode: gameData.code, playerId: playerData.id, token: playerData.token } : null,
     );
 
     useEffect(() => {
@@ -106,7 +107,8 @@ export default function JoinPage() {
         return (
             <SetupPanel cards={gameData.players.length}>
                 <h1 className="text-xl text-center">You're in</h1>
-                <CopyCode code={gameData.code} size="lg" />
+                <CopyCode code={gameData.code} />
+                <ModeNote ruleset={gameData.ruleset} />
                 <PlayerList game={gameData} />
                 <div>
                     <button

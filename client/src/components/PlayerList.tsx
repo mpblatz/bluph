@@ -1,20 +1,20 @@
 import type { GameState } from "../../../server/shared/types";
+import { modeOf } from "../lib/modes";
 
-export default function PlayerList({ game }: { game: GameState }) {
+export default function PlayerList({ game, showMode }: { game: GameState; showMode?: boolean }) {
     return (
         <div>
-            <h2 className="text-sm" style={{ color: "var(--text-muted)" }}>
-                Players ({game.players.length} of {game.maxPlayers})
-            </h2>
+            <div className="flex justify-between gap-3 text-sm" style={{ color: "var(--text-muted)" }}>
+                <h2>
+                    Players ({game.players.length} of {game.maxPlayers})
+                </h2>
+                {showMode && <p>{modeOf(game.ruleset).label} rules</p>}
+            </div>
             <ul className="mt-2 flex flex-col gap-1">
                 {game.players.map((player) => {
                     const isHost = game.hostPlayerId === player.id;
                     const status = isHost ? "Host" : player.isReady ? "Ready" : "Not ready";
-                    const color = isHost
-                        ? "var(--accent-text)"
-                        : player.isReady
-                          ? "var(--ready)"
-                          : "var(--text-muted)";
+                    const color = isHost ? "var(--accent-text)" : player.isReady ? "var(--ready)" : "var(--text-muted)";
                     return (
                         <li
                             key={player.id}

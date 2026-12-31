@@ -23,6 +23,8 @@ export enum ActionType {
     CARD_LOST = "card_lost",
     PLAYER_ELIMINATED = "player_eliminated",
     TURN_SKIPPED = "turn_skipped",
+    PLAYER_LEFT = "player_left",
+    DECK_RESHUFFLED = "deck_reshuffled",
 }
 
 export enum GamePhase {
@@ -57,6 +59,12 @@ export interface GameAction {
     cardClaimed?: CardType;
     isDouble?: boolean;
     coupTargetCard?: CardType;
+    /** Targeted Coup: whether the target held the named card. */
+    hit?: boolean;
+    /** Double Contessa: who the assassination was sent on to. */
+    redirectTargetId?: string;
+    /** The clock ran out and the server chose for the player. */
+    timedOut?: boolean;
     challengerId?: string;
     cardRevealed?: string;
     timestamp: Date;
@@ -75,13 +83,12 @@ export interface PendingAction {
     challengeableBy: string[];
     blockableBy: string[];
     responses: { [playerId: string]: ResponseType };
-    timeoutId?: any;
-    timeoutDuration: number;
-    startedAt: number;
     canBlock: boolean;
     canChallenge: boolean;
     block?: PendingBlock;
+    /** Only sent to the player who is exchanging. */
     exchangeOptions?: Card[];
+    exchangeCount?: number;
 }
 
 export interface ChallengeResult {
@@ -108,16 +115,29 @@ export interface PlayerState {
     isAlive: boolean;
     isConnected: boolean;
     isReady: boolean;
+    hasLeft: boolean;
+    /** Cards this player has lost, face up for everyone. */
+    revealedCards: Card[];
+    /** Proves who you are when rejoining. Only ever sent to the player themself. */
+    token?: string;
 }
 
-export type PublicPlayerState = Omit<PlayerState, "cards"> & { cardCount: number };
+export type PublicPlayerState = Omit<PlayerState, "cards" | "token"> & { cardCount: number };
 
 export type GamePlayerView = PlayerState | PublicPlayerState;
 
+export interface GameTimer {
+    kind: "turn" | "respond" | "exchange" | "lose";
+    /** Time left when this was sent, so clients never depend on matching clocks. */
+    remainingMs: number;
+}
+
+/** What one player is allowed to see. Other hands and the deck are counts only. */
 export interface GameState {
     code: string;
     players: GamePlayerView[];
-    deck: Card[];
+    deckCount: number;
+    discardCount: number;
     currentPlayerIndex: number;
     currentPlayer: PublicPlayerState | undefined;
     phase: GamePhase;
@@ -129,6 +149,6 @@ export interface GameState {
     hostPlayerId: string;
     playersWhoMustLoseCard: string[];
     ruleset: Ruleset;
-    turnStartedAt?: number;
-    discardPileCount: number;
+    turnNumber: number;
+    timer: GameTimer | null;
 }

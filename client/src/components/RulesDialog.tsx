@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { ROLE_STYLES } from "../lib/roles";
-import { HOW_TO_PLAY, STANDARD_ACTIONS, WAUKEGAN_RULES, WAUKEGAN_SUMMARY, type Rule } from "../lib/rules";
+import { DISCARD_DESC, HOW_TO_PLAY, STANDARD_ACTIONS, WAUKEGAN_RULES, WAUKEGAN_SUMMARY, type Rule } from "../lib/rules";
 
 const TABS = [
     { id: "standard", label: "Standard", activeStyle: { background: "var(--accent)", color: "var(--on-accent)" } },
@@ -41,10 +41,19 @@ function RuleRow({ name, role, desc }: Rule) {
     );
 }
 
-export default function RulesDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+interface RulesDialogProps {
+    open: boolean;
+    onClose: () => void;
+    /** Which rule set to show first. */
+    initialTab?: TabId;
+    /** Stays visible in the header, e.g. the turn timer. */
+    status?: ReactNode;
+}
+
+export default function RulesDialog({ open, onClose, initialTab = "standard", status }: RulesDialogProps) {
     const dialogRef = useRef<HTMLDialogElement>(null);
     const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
-    const [tab, setTab] = useState<TabId>("standard");
+    const [tab, setTab] = useState<TabId>(initialTab);
 
     // The native dialog supplies Escape, the focus trap and focus return.
     useEffect(() => {
@@ -70,7 +79,6 @@ export default function RulesDialog({ open, onClose }: { open: boolean; onClose:
             ref={dialogRef}
             aria-labelledby="rules-title"
             className="rules-dialog m-auto w-[calc(100%-2rem)] max-w-2xl max-h-[85dvh] rounded-2xl overflow-y-auto overscroll-contain"
-            style={{ background: "var(--card-bg)", color: "var(--text)", border: "1px solid var(--border)" }}
             onClose={onClose}
             onClick={(e) => e.target === e.currentTarget && onClose()}
         >
@@ -82,11 +90,12 @@ export default function RulesDialog({ open, onClose }: { open: boolean; onClose:
                     <h2 id="rules-title" className="text-lg font-bold">
                         How to Play
                     </h2>
+                    <span className="ml-auto mr-2">{status}</span>
                     <button
                         type="button"
                         onClick={onClose}
                         aria-label="Close"
-                        className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-black/5 transition-colors"
+                        className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-(--divider) transition-colors"
                     >
                         <X size={18} color="var(--text-muted)" aria-hidden="true" />
                     </button>
@@ -110,7 +119,10 @@ export default function RulesDialog({ open, onClose }: { open: boolean; onClose:
                         ))}
                     </ol>
                     <p className="mt-4 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                        You have 20 seconds to take your turn, and 10 to challenge or block.
+                        You have 20 seconds to take your turn, 10 to challenge or block, and 15 to give up a card.
+                    </p>
+                    <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                        {DISCARD_DESC}
                     </p>
 
                     <div role="tablist" aria-label="Rule sets" className="flex flex-wrap gap-2 mt-6">
@@ -132,7 +144,7 @@ export default function RulesDialog({ open, onClose }: { open: boolean; onClose:
                                 style={
                                     tab === t.id
                                         ? t.activeStyle
-                                        : { background: "var(--btn-bg)", color: "var(--text-muted)" }
+                                        : { background: "var(--divider)", color: "var(--text-muted)" }
                                 }
                             >
                                 {t.label}

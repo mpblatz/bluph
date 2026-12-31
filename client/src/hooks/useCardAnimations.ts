@@ -3,7 +3,7 @@ import { ActionType, GamePhase, type CardType, type GameState } from "../../../s
 
 export interface CardAnimation {
     id: string;
-    type: "deal" | "lose" | "exchange-draw" | "exchange-return";
+    type: "deal" | "exchange-draw" | "exchange-return";
     cardType: CardType | null;
     faceDown: boolean;
     flipToFaceUp: boolean;
@@ -72,34 +72,14 @@ export function useCardAnimations(gameData: GameState | null) {
             }
         }
 
-        // 2. Card lost: new CARD_LOST entries in actionHistory
-        const prevLostCount = prev.actionHistory.filter((a) => a.type === ActionType.CARD_LOST).length;
-        const currLostEntries = gameData.actionHistory.filter((a) => a.type === ActionType.CARD_LOST);
-        if (currLostEntries.length > prevLostCount) {
-            const newEntries = currLostEntries.slice(prevLostCount);
-            for (const entry of newEntries) {
-                newAnims.push({
-                    id: nextAnimId(),
-                    type: "lose",
-                    cardType: null,
-                    faceDown: true,
-                    flipToFaceUp: false,
-                    fromRef: entry.playerId,
-                    toRef: "discard",
-                    delay: 0,
-                    duration: 0.5,
-                });
-            }
-        }
-
-        // 3. Exchange draw: exchangeOptions appeared
-        const prevHadExchange = prev.pendingAction?.exchangeOptions != null;
-        const currHasExchange = gameData.pendingAction?.exchangeOptions != null;
+        // 2. Exchange draw: exchangeCount appeared
+        const prevHadExchange = prev.pendingAction?.exchangeCount != null;
+        const currHasExchange = gameData.pendingAction?.exchangeCount != null;
         if (!prevHadExchange && currHasExchange && gameData.pendingAction?.action.type === ActionType.EXCHANGE) {
             const actorId = gameData.pendingAction.action.playerId;
             const actor = gameData.players.find((p) => p.id === actorId);
             const playerCardCount = actor ? ("cards" in actor ? actor.cards.length : actor.cardCount) : 0;
-            const drawCount = (gameData.pendingAction.exchangeOptions?.length ?? 0) - playerCardCount;
+            const drawCount = (gameData.pendingAction.exchangeCount ?? 0) - playerCardCount;
             const count = Math.max(drawCount, 0) || 2;
             for (let i = 0; i < count; i++) {
                 newAnims.push({
@@ -116,10 +96,10 @@ export function useCardAnimations(gameData: GameState | null) {
             }
         }
 
-        // 4. Exchange return: exchangeOptions cleared (exchange completed)
+        // 3. Exchange return: exchangeCount cleared (exchange completed)
         if (prevHadExchange && !currHasExchange && prev.pendingAction?.action.type === ActionType.EXCHANGE) {
             const actorId = prev.pendingAction.action.playerId;
-            const prevOptionCount = prev.pendingAction?.exchangeOptions?.length ?? 0;
+            const prevOptionCount = prev.pendingAction?.exchangeCount ?? 0;
             const actor = gameData.players.find((p) => p.id === actorId);
             const playerCardCount = actor ? ("cards" in actor ? actor.cards.length : actor.cardCount) : 0;
             const returnCount = Math.max(prevOptionCount - playerCardCount, 0);

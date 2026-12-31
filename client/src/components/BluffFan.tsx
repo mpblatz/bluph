@@ -120,7 +120,8 @@ export default function BluffFan() {
           ? verdict(calledBluff, turn.claim, hand.cards[turn.slot])
           : `“I'm the ${roleName(turn.claim)}.”`;
 
-    const buttonClass = "min-h-11 px-4 rounded-lg text-sm whitespace-nowrap";
+    const buttonClass = "min-h-11 px-4 rounded-lg text-sm whitespace-nowrap border-2 border-(--accent)";
+    const filled = { background: "var(--accent)", color: "var(--on-accent)" };
 
     return (
         <section aria-label="Practice round" className="w-full flex flex-col items-center">
@@ -128,8 +129,7 @@ export default function BluffFan() {
             <div className="relative w-full max-w-lg min-h-28 sm:min-h-16 flex items-end justify-center mb-8">
                 {!showing && (
                     <motion.div
-                        className="relative isolate w-full rounded-2xl px-4 sm:pl-5 sm:pr-2.5 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-x-4 gap-y-2 shadow-lg"
-                        style={{ background: "var(--card-bg)", color: "var(--text)" }}
+                        className="panel cream relative isolate w-full rounded-2xl px-4 sm:pl-5 sm:pr-2.5 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-x-4 gap-y-2 shadow-lg"
                         initial={{ opacity: 0, y: 12 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
@@ -146,7 +146,7 @@ export default function BluffFan() {
                                         type="button"
                                         onClick={() => answer(true)}
                                         className={buttonClass}
-                                        style={{ background: "var(--accent)", color: "var(--on-accent)" }}
+                                        style={filled}
                                     >
                                         Call bluff
                                     </button>
@@ -155,7 +155,7 @@ export default function BluffFan() {
                                         type="button"
                                         onClick={() => answer(false)}
                                         className={buttonClass}
-                                        style={{ background: "var(--divider)" }}
+                                        style={{ color: "var(--accent)" }}
                                     >
                                         Believe it
                                     </button>
@@ -167,7 +167,7 @@ export default function BluffFan() {
                                     type="button"
                                     onClick={advance}
                                     className={buttonClass}
-                                    style={{ background: "var(--divider)" }}
+                                    style={filled}
                                 >
                                     {finished ? "Deal again" : round === ROUNDS - 1 ? "See how you did" : "Next card"}
                                 </button>

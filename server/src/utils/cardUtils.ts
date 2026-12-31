@@ -57,9 +57,9 @@ export function getCardAbilities(cardType: CardType): {
 
         case CardType.AMBASSADOR:
             return {
-                action: "Exchange (draw 2 cards, return 2)",
+                action: "Exchange (draw 2 cards, discard 2)",
                 blocks: ["Steal"],
-                description: "Draw 2 cards from deck, keep any 2, return the rest",
+                description: "Draw 2 cards from deck, keep any 2, discard the rest",
             };
 
         case CardType.CONTESSA:

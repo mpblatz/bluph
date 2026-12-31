@@ -36,28 +36,24 @@ export default function HomePage() {
         <TableLayout
             footer={
                 <motion.footer
-                    className="text-xs text-center text-balance px-4 pt-3 pb-1 sm:pb-0 max-w-2xl"
+                    className="text-xs text-center text-balance px-4 pt-3 pb-1 sm:pb-0 max-w-4xl"
                     style={{ color: "var(--text-muted)" }}
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     transition={{ delay: 0.9, duration: 0.5 }}
                 >
-                    <p>
-                        Bluph is a fan-made adaptation of Coup by La Mame Games. Not affiliated with or endorsed by
-                        the original creators.
-                    </p>
-                    <p>
-                        Made by{" "}
-                        <a
-                            href="https://mpblatz.com"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-block py-1 underline underline-offset-2"
-                            style={{ color: "var(--text)" }}
-                        >
-                            mpblatz
-                        </a>
-                    </p>
+                    Bluph is a fan-made adaptation of Coup by La Mame Games. Not affiliated with or endorsed by the
+                    original creators. Made by{" "}
+                    <a
+                        href="https://mpblatz.com"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline underline-offset-2"
+                        style={{ color: "var(--text)" }}
+                    >
+                        mpblatz
+                    </a>
+                    .
                 </motion.footer>
             }
         >
@@ -65,8 +61,7 @@ export default function HomePage() {
             <div role="status" className="w-full max-w-2xl">
                 {(notice || savedCode) && (
                     <div
-                        className="mt-4 pl-4 pr-2 py-1.5 rounded-xl flex flex-wrap items-center justify-between gap-x-4"
-                        style={{ background: "var(--card-bg)", border: "1px solid var(--border)" }}
+                        className="panel mt-4 pl-4 pr-2 py-1.5 rounded-xl flex flex-wrap items-center justify-between gap-x-4"
                     >
                         <span className="text-sm py-1.5">
                             {savedCode ? `You're still in game ${savedCode}.` : notice}
@@ -128,7 +123,7 @@ export default function HomePage() {
                     <MotionLink
                         to="/create"
                         className="px-4 min-[360px]:px-6 sm:px-8 py-3 rounded-xl text-base whitespace-nowrap"
-                        style={{ background: "var(--text)", color: "#fff" }}
+                        style={{ background: "var(--text)", border: "2px solid var(--text)", color: "var(--bg)" }}
                         whileHover={{ scale: 1.05, boxShadow: "0 8px 30px rgba(0, 0, 0, 0.25)" }}
                         whileTap={{ scale: 0.97 }}
                         transition={{ type: "spring", stiffness: 400, damping: 17 }}
@@ -140,8 +135,7 @@ export default function HomePage() {
                         state={{ enterCode: true }}
                         className="px-4 min-[360px]:px-6 sm:px-8 py-3 rounded-xl text-base whitespace-nowrap"
                         style={{
-                            background: "var(--card-bg)",
-                            border: "1px solid var(--border)",
+                            border: "2px solid var(--text)",
                             color: "var(--text)",
                         }}
                         whileHover={{ scale: 1.05, boxShadow: "0 8px 30px rgba(0, 0, 0, 0.1)" }}

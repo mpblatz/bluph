@@ -10,6 +10,10 @@ export class Player {
     public coins: number;
     public isAlive: boolean;
     public isReady: boolean;
+    public hasLeft: boolean;
+    public revealedCards: Card[];
+    /** Player ids are public, so rejoining needs this too. */
+    public readonly token: string;
 
     constructor(id: string, name: string, socketId: string) {
         this.id = id;
@@ -21,6 +25,9 @@ export class Player {
         this.coins = 2; // starting coins
         this.isAlive = true;
         this.isReady = false;
+        this.hasLeft = false;
+        this.revealedCards = [];
+        this.token = crypto.randomUUID();
     }
 
     public addCard(card: Card): void {
@@ -81,6 +88,8 @@ export class Player {
             isAlive: this.isAlive,
             isConnected: this.isConnected,
             isReady: this.isReady,
+            hasLeft: this.hasLeft,
+            revealedCards: this.revealedCards,
         };
     }
 

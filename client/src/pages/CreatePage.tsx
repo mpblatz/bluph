@@ -4,23 +4,17 @@ import type { GameState, PlayerState, PublicPlayerState } from "../../../server/
 import { Link, useNavigate } from "react-router-dom";
 import { useGame } from "../context/GameContext";
 import CopyCode from "../components/CopyCode";
+import ModePicker from "../components/ModePicker";
 import PlayerList from "../components/PlayerList";
 import SetupPanel from "../components/SetupPanel";
-import { WAUKEGAN_SUMMARY } from "../lib/rules";
 import { SERVER_UNREACHABLE } from "../lib/session";
-
-const RULESETS = [
-    { id: "standard", label: "Standard", activeStyle: { background: "var(--accent)", color: "var(--on-accent)" } },
-    { id: "waukegan", label: "Waukegan (house rules)", activeStyle: { background: "var(--waukegan)", color: "#fff" } },
-];
-
 
 export default function CreatePage() {
     const navigate = useNavigate();
     const { socket } = useSocket(import.meta.env.VITE_SERVER_URL || `http://localhost:${import.meta.env.VITE_SERVER_PORT || 8003}`);
     const [name, setName] = useState<string>("");
     const [gameCode, setGameCode] = useState<string>("");
-    const [ruleset, setRuleset] = useState<string>("standard");
+    const [ruleset, setRuleset] = useState("standard");
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const { gameData, setPlayerData, setGameData, clearAllData } = useGame();
@@ -88,8 +82,8 @@ export default function CreatePage() {
         return (
             <SetupPanel cards={gameData.players.length}>
                 <h1 className="text-xl text-center">Share this code with friends</h1>
-                <CopyCode code={gameData.code} size="lg" />
-                <PlayerList game={gameData} />
+                <CopyCode code={gameData.code} />
+                <PlayerList game={gameData} showMode />
                 <div>
                     <button type="button" onClick={startGame} disabled={!allReady} className="primary-button">
                         Start Game
@@ -107,7 +101,7 @@ export default function CreatePage() {
     }
 
     return (
-        <SetupPanel cards={2}>
+        <SetupPanel cards={0}>
             <h1 className="text-xl">Create a game</h1>
             <form
                 className="flex flex-col gap-4"
@@ -126,33 +120,7 @@ export default function CreatePage() {
                         className="field"
                     />
                 </label>
-                <fieldset>
-                    <legend className="text-sm mb-1.5">Rules</legend>
-                    <div className="flex gap-2">
-                        {RULESETS.map((r) => (
-                            <label
-                                key={r.id}
-                                className="flex-auto min-h-11 px-3 flex items-center justify-center text-center text-sm rounded-lg cursor-pointer transition-colors has-focus-visible:outline-2 outline-offset-2"
-                                style={ruleset === r.id ? r.activeStyle : { background: "var(--divider)" }}
-                            >
-                                <input
-                                    type="radio"
-                                    name="ruleset"
-                                    value={r.id}
-                                    checked={ruleset === r.id}
-                                    onChange={() => setRuleset(r.id)}
-                                    className="sr-only"
-                                />
-                                {r.label}
-                            </label>
-                        ))}
-                    </div>
-                    {ruleset === "waukegan" && (
-                        <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                            {WAUKEGAN_SUMMARY}
-                        </p>
-                    )}
-                </fieldset>
+                <ModePicker value={ruleset} onChange={setRuleset} />
                 {error && (
                     <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
                         {error}

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { CardAnimation } from "../hooks/useCardAnimations";
-import type { CardPilesRef } from "./CardPiles";
 import GameCard from "./GameCard";
 
 interface Coords {
@@ -18,7 +17,7 @@ interface CardAnimationLayerProps {
     animations: CardAnimation[];
     onComplete: (animId: string) => void;
     playerRefs: React.RefObject<Map<string, HTMLDivElement>>;
-    cardPilesRef: React.RefObject<CardPilesRef | null>;
+    deckRef: React.RefObject<HTMLDivElement | null>;
 }
 
 function getRefCenter(el: HTMLElement | null | undefined): Coords | null {
@@ -31,7 +30,7 @@ export default function CardAnimationLayer({
     animations,
     onComplete,
     playerRefs,
-    cardPilesRef,
+    deckRef,
 }: CardAnimationLayerProps) {
     const [resolved, setResolved] = useState<ResolvedAnimation[]>([]);
     const resolvedIdsRef = useRef<Set<string>>(new Set());
@@ -60,8 +59,9 @@ export default function CardAnimationLayer({
     }, [animations]);
 
     function getElement(refKey: string): HTMLElement | null | undefined {
-        if (refKey === "deck") return cardPilesRef.current?.deckEl;
-        if (refKey === "discard") return cardPilesRef.current?.discardEl;
+        if (refKey === "deck") return deckRef.current;
+        // The pile is hidden while the choices are up; aim for the middle of the table then.
+        if (refKey === "discard") return document.getElementById("discard-pile") ?? deckRef.current;
         return playerRefs.current?.get(refKey);
     }
 
@@ -84,9 +84,6 @@ export default function CardAnimationLayer({
                     const toX = anim.to.x - cardW / 2;
                     const toY = anim.to.y - cardH / 2;
 
-                    // Arc offset for card loss (slight upward arc)
-                    const midY = anim.type === "lose" ? Math.min(fromY, toY) - 40 : undefined;
-
                     return (
                         <motion.div
                             key={anim.id}
@@ -99,7 +96,7 @@ export default function CardAnimationLayer({
                             }}
                             animate={{
                                 x: toX,
-                                y: midY !== undefined ? [fromY, midY, toY] : toY,
+                                y: toY,
                                 scale: [0.7, 1.1, 1],
                                 rotate: anim.type === "deal" ? [0, -8, 4, 0] : 0,
                                 opacity: 1,

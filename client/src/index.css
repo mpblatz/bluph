@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* "wide" has room for the chat column. "short" is a phone on its side. "snug" is any small phone. */
+@custom-variant wide (@media (min-width: 768px) and (min-height: 501px));
+@custom-variant short (@media (min-width: 640px) and (max-height: 500px));
+@custom-variant snug (@media (max-width: 900px) and (max-height: 700px));
+
 @theme {
     --font-sans: "Sniglet", system-ui;
     /* Game codes share the brand face. */
@@ -10,29 +15,56 @@
     --font-weight-bold: 400;
 }
 
+/*
+ * A card room at night: burgundy felt, a wooden rim, and a brown-black room around it.
+ * Text is cream everywhere; the filled cream button is the one main action.
+ */
 :root {
-    --bg: #f8f8f8;
-    --card-bg: #ffffff;
-    --text: #1a1a1a;
-    --text-muted: #6b7280;
-    --text-faint: #9ca3af;
-    --text-very-faint: #c4c4c4;
-    --accent: #ff5f15;
-    --on-accent: #1a1a1a;
-    --accent-text: #c2410c;
-    --waukegan: #9333ea;
-    --ready: #15803d;
-    --error: #b91c1c;
-    --table: #ef7339;
-    --table-accent: #c45d2e;
-    --border: rgba(0, 0, 0, 0.08);
-    --border-hover: rgba(0, 0, 0, 0.14);
-    --shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-    --shadow-hover: 0 8px 30px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.04);
-    --btn-bg: rgba(0, 0, 0, 0.03);
-    --btn-border: rgba(0, 0, 0, 0.08);
-    --btn-hover-border: rgba(0, 0, 0, 0.2);
-    --divider: rgba(0, 0, 0, 0.06);
+    color-scheme: dark;
+    --bg: #1c1512;
+    --card-bg: #29201b;
+    --text: #fbf1e3;
+    --text-muted: #c4b3a4;
+    --text-faint: #8f7e71;
+    --text-very-faint: #5f5047;
+    --accent-text: #e9bf8f;
+    --error: #ffaaa0;
+    --border: rgba(251, 241, 227, 0.12);
+    --divider: rgba(251, 241, 227, 0.1);
+    --accent: #ab262d;
+    --on-accent: #ffffff;
+    --waukegan: #7e3fbf;
+    --waukegan-text: #d3b0f5;
+    --ready: #86d6a2;
+    /* Whose move it is, and who it's aimed at. */
+    --brass: #e2a84b;
+    --table: radial-gradient(ellipse at 50% 42%, #98242a, #741519);
+    --table-accent: #5b3823;
+}
+
+/* Walnut panels: players, pop-ups, dialogs. A step lighter than the room so they stand off the felt. */
+.panel,
+dialog {
+    --card-bg: #38281e;
+    background: var(--card-bg);
+    color: var(--text);
+    border: 1px solid #6b4a34;
+}
+
+/* The home speech bubble, cream like the main button beside it. */
+.panel.cream {
+    --card-bg: #fbf1e3;
+    --text: #1c1512;
+    border-color: #fbf1e3;
+}
+
+/* The rim casts a shadow onto the felt. */
+.table-surface {
+    background: var(--table);
+    border: 10px solid var(--table-accent);
+    box-shadow:
+        inset 0 3px 14px rgba(0, 0, 0, 0.45),
+        0 10px 30px rgba(0, 0, 0, 0.45);
 }
 
 body {
@@ -81,8 +113,9 @@ select {
 input:focus,
 textarea:focus,
 select:focus {
-    outline: none;
-    border-color: var(--border-hover);
+    border-color: var(--text);
+    outline: 2px solid var(--text);
+    outline-offset: 0;
 }
 
 input::placeholder,
@@ -110,14 +143,9 @@ textarea::placeholder {
     width: 100%;
     min-height: 48px;
     padding: 0 14px;
-    border-color: rgba(0, 0, 0, 0.45);
+    border-color: color-mix(in srgb, var(--text) 50%, transparent);
     /* 16px keeps iOS from zooming in on focus. */
     font-size: 16px;
-}
-.field:focus {
-    border-color: var(--text);
-    outline: 2px solid var(--text);
-    outline-offset: 0;
 }
 .field::placeholder {
     color: var(--text-muted);
@@ -127,9 +155,24 @@ textarea::placeholder {
     min-height: 48px;
     border-radius: 12px;
     background: var(--text);
-    color: #fff;
+    color: var(--card-bg);
     transition: opacity 0.2s ease;
 }
 .primary-button:disabled {
     opacity: 0.4;
+}
+
+/* Choices in the action panel: up to three across, and no leftover button on a row of its own. */
+.choice-row {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.choice-row:has(> :only-child) {
+    grid-template-columns: minmax(0, 14rem);
+    justify-content: center;
+}
+.choice-row:has(> :nth-child(2):last-child),
+.choice-row:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
